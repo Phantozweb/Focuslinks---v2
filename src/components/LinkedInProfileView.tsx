@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -12,19 +12,13 @@ import {
   FileText,
   Briefcase,
   Share2,
-  Download,
   Plus,
   ThumbsUp,
   MessageSquare,
   ExternalLink,
-  ChevronRight,
   Stethoscope,
-  Sparkles,
   Camera,
   Edit3,
-  Bookmark,
-  Calendar,
-  Layers,
   Send,
   Sliders,
   Check
@@ -45,6 +39,49 @@ const RoleBadge: React.FC<{ role: EcosystemRole }> = ({ role }) => {
       {role.label}
     </span>
   );
+};
+
+/** Compact role chip for network member rows (short label). */
+const RoleChipSmall: React.FC<{ roleId?: string }> = ({ roleId }) => {
+  if (!roleId) return null;
+  const role = ROLE_MAP[roleId as keyof typeof ROLE_MAP];
+  if (!role) return null;
+  const RoleIcon = role.icon;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${role.badgeClasses}`}
+      title={role.label}
+    >
+      <RoleIcon className="h-2.5 w-2.5" />
+      {role.short}
+    </span>
+  );
+};
+
+/** Post category chip labels — keeps the social feed vocabulary (not CV vocabulary). */
+const POST_CATEGORY_LABELS: Record<string, string> = {
+  'slit-lamp': 'Slit Lamp Case',
+  'oct': 'OCT Reading',
+  'topography': 'Topography',
+  'poll': 'Community Poll',
+  'pearl': 'Clinical Pearl',
+  'grand-rounds': 'Grand Rounds',
+  'article': 'Article',
+  'media': 'Media',
+};
+
+/** Stable string hash — seeds deterministic network derivation from the roster. */
+const hashOf = (s: string): number => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+};
+
+/** First name for friendly copy — skips professional titles ("Dr. Amara Thorne" → "Amara"). */
+const firstNameOf = (name: string): string => {
+  const parts = name.split(' ').filter(Boolean);
+  if (parts.length > 1 && /^(dr|prof|professor|mr|ms|mrs)\.?$/i.test(parts[0])) return parts[1];
+  return parts[0] ?? name;
 };
 
 interface LinkedInProfileViewProps {
@@ -71,10 +108,11 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   allDoctors = [],
   onBackToDirectory,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'cases' | 'activity' | 'publications' | 'recommendations'>('overview');
+  // Social-first tab order: what this member shares comes before where they trained.
+  const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'background' | 'network'>('posts');
   const [isConnected, setIsConnected] = useState(false);
   const [connectionCount, setConnectionCount] = useState(profile.connectionsCount);
-  const [showExportSuccess, setShowExportSuccess] = useState(false);
+  const [networkConnectedIds, setNetworkConnectedIds] = useState<Set<string>>(new Set());
   const [showConsultModal, setShowConsultModal] = useState(false);
   const [consultSent, setConsultSent] = useState(false);
   const [consultSubject, setConsultSubject] = useState('Scleral Lens Consultation / Referral');
@@ -88,11 +126,6 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
       setIsConnected(true);
       setConnectionCount((prev) => prev + 1);
     }
-  };
-
-  const handleExportCV = () => {
-    setShowExportSuccess(true);
-    setTimeout(() => setShowExportSuccess(false), 3000);
   };
 
   const handleSendConsult = (e: React.FormEvent) => {
@@ -109,6 +142,45 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   // Ecosystem role for this persona (renders as a badge when tagged in the roster)
   const professionRole = profile.profession ? ROLE_MAP[profile.profession] : undefined;
 
+  /* ------------------------------------------------------------------
+     Network — mutual connections & followers, derived deterministically
+     from the real member roster (no invented people, stable per member).
+     ------------------------------------------------------------------ */
+  const roster = useMemo(
+    () => allDoctors.filter((d) => d.id !== profile.id && d.verified),
+    [allDoctors, profile.id]
+  );
+
+  const mutualConnections = useMemo(() => {
+    if (roster.length === 0) return [];
+    const seed = hashOf(profile.id + ':mutual');
+    const start = seed % roster.length;
+    const count = Math.min(roster.length, 6);
+    return Array.from({ length: count }, (_, i) => roster[(start + i) % roster.length]);
+  }, [roster, profile.id]);
+
+  const mutualCount = roster.length > 0 ? 8 + (hashOf(profile.id) % 92) : 0;
+
+  const followersPreview = useMemo(() => {
+    if (roster.length === 0) return [];
+    const seed = hashOf(profile.id + ':followers');
+    const start = seed % roster.length;
+    const count = Math.min(roster.length, 12);
+    return Array.from({ length: count }, (_, i) => roster[(start + i) % roster.length]);
+  }, [roster, profile.id]);
+
+  const handleNetworkConnect = (doctorId: string) => {
+    setNetworkConnectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(doctorId)) {
+        next.delete(doctorId);
+      } else {
+        next.add(doctorId);
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="w-full max-w-[1200px] mx-auto space-y-5">
       {/* Context Bar: Personalized for My Profile vs Colleague View */}
@@ -120,29 +192,20 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
             <div>
               <p className="font-bold text-neutral-900 dark:text-white leading-tight">
-                My Verified Clinical Profile
+                My Verified Profile
               </p>
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 ID: <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">{profile.membershipId || 'FL-29841-OD'}</span> • License: <span className="font-mono font-medium">{profile.licenseNumber || 'OPT-29841-CA'}</span> • {profile.licenseState || 'California Board of Optometry'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onEditProfile}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all shadow-xs cursor-pointer text-xs"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit My Profile</span>
-            </button>
-            <button
-              onClick={handleExportCV}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1f1f23] text-neutral-700 dark:text-neutral-300 font-semibold border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors shadow-2xs cursor-pointer text-xs"
-            >
-              <Download className="h-3.5 w-3.5 text-neutral-500" />
-              <span>Export CV</span>
-            </button>
-          </div>
+          <button
+            onClick={onEditProfile}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all shadow-xs cursor-pointer text-xs"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+            <span>Edit My Profile</span>
+          </button>
         </div>
       ) : (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 text-xs">
@@ -156,13 +219,13 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </button>
             )}
             <span className="text-neutral-600 dark:text-neutral-400 font-medium">
-              Viewing Colleague: <strong className="text-neutral-900 dark:text-white">{profile.name}</strong>
+              Viewing Member: <strong className="text-neutral-900 dark:text-white">{profile.name}</strong>
             </span>
           </div>
         </div>
       )}
 
-      {/* Main Doctor Profile Header Card */}
+      {/* Main Member Profile Header Card */}
       <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] overflow-hidden shadow-xs">
         {/* Cover Banner */}
         <div className="relative h-44 sm:h-56 w-full bg-linear-to-r from-blue-900 via-indigo-950 to-neutral-900 overflow-hidden">
@@ -209,22 +272,13 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             {/* Profile Action Buttons */}
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
               {isCurrentUser ? (
-                <>
-                  <button
-                    onClick={onEditProfile}
-                    className="flex items-center gap-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#202024] px-4 py-2 text-sm font-semibold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors shadow-2xs"
-                  >
-                    <Edit3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    <span>Edit Profile</span>
-                  </button>
-                  <button
-                    onClick={handleExportCV}
-                    className="flex items-center gap-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#202024] px-3.5 py-2 text-sm font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-                  >
-                    <Download className="h-4 w-4 text-neutral-500" />
-                    <span>Export Clinical CV</span>
-                  </button>
-                </>
+                <button
+                  onClick={onEditProfile}
+                  className="flex items-center gap-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#202024] px-4 py-2 text-sm font-semibold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors shadow-2xs"
+                >
+                  <Edit3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>Edit Profile</span>
+                </button>
               ) : (
                 <>
                   <button
@@ -255,36 +309,10 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                     <Stethoscope className="h-4 w-4" />
                     <span>Refer / Consult</span>
                   </button>
-
-                  <button
-                    onClick={handleExportCV}
-                    className="flex items-center gap-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#202024] px-3.5 py-2 text-sm font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-                  >
-                    <Download className="h-4 w-4 text-neutral-500" />
-                    <span className="hidden sm:inline">Export CV</span>
-                  </button>
                 </>
               )}
             </div>
           </div>
-
-          {/* Export CV Toast */}
-          <AnimatePresence>
-            {showExportSuccess && (
-              <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="mt-3 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between"
-              >
-                <span className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  <strong>Clinical Dossier Generated:</strong> Comprehensive Curriculum Vitae with Case Portfolio exported as PDF.
-                </span>
-                <span className="font-mono text-[10px] uppercase bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded">Ready</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
 
           {/* Name & Credentials */}
           <div className="mt-4 space-y-1.5">
@@ -326,22 +354,31 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </span>
             </div>
 
-            {/* Connections & Followers count */}
-            <div className="flex items-center gap-3 pt-2 text-xs">
-              <span className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1">
+            {/* Connections / Followers / Mutual — tap to open the Network tab */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs">
+              <button
+                onClick={() => setActiveTab('network')}
+                className="font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+              >
                 <Users className="h-3.5 w-3.5" />
-                {connectionCount.toLocaleString()} Peer Connections
-              </span>
+                {connectionCount.toLocaleString()} Connections
+              </button>
               <span className="text-neutral-300 dark:text-neutral-700">•</span>
-              <span className="text-neutral-600 dark:text-neutral-400">
+              <button
+                onClick={() => setActiveTab('network')}
+                className="text-neutral-600 dark:text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline"
+              >
                 {profile.followersCount.toLocaleString()} Followers
-              </span>
-              {connectionCount > 0 && (
+              </button>
+              {!isCurrentUser && mutualCount > 0 && (
                 <>
                   <span className="text-neutral-300 dark:text-neutral-700">•</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                    58 Mutual Connections
-                  </span>
+                  <button
+                    onClick={() => setActiveTab('network')}
+                    className="text-emerald-600 dark:text-emerald-400 font-medium hover:underline"
+                  >
+                    {mutualCount} Mutual Connections
+                  </button>
                 </>
               )}
             </div>
@@ -398,7 +435,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             <div>
               <h2 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
                 <Sliders className="h-4 w-4 text-blue-600" />
-                Analytics & Clinical Network Reach
+                Analytics & Community Reach
               </h2>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">Private to you • Updated 2 hours ago</p>
             </div>
@@ -427,71 +464,190 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
         </div>
       )}
 
-      {/* Profile Section Tabs */}
+      {/* Profile Section Tabs — social-first order */}
       <div className="flex border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] rounded-t-2xl px-3 pt-2 gap-1 overflow-x-auto shadow-2xs">
         <button
-          onClick={() => setActiveTab('overview')}
+          onClick={() => setActiveTab('posts')}
           className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
-            activeTab === 'overview'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
-          }`}
-        >
-          <Briefcase className="h-4 w-4" />
-          <span>Credentials & Experience</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('cases')}
-          className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
-            activeTab === 'cases'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
-          }`}
-        >
-          <Layers className="h-4 w-4" />
-          <span>Clinical Case Portfolio</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('activity')}
-          className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
-            activeTab === 'activity'
+            activeTab === 'posts'
               ? 'border-blue-600 text-blue-600 dark:text-blue-400'
               : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
           }`}
         >
           <MessageSquare className="h-4 w-4" />
-          <span>Discussions & Cases ({doctorPosts.length})</span>
+          <span>Posts ({doctorPosts.length})</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('publications')}
+          onClick={() => setActiveTab('about')}
           className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
-            activeTab === 'publications'
+            activeTab === 'about'
               ? 'border-blue-600 text-blue-600 dark:text-blue-400'
               : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
           }`}
         >
           <FileText className="h-4 w-4" />
-          <span>Publications & CE ({profile.publications.length})</span>
+          <span>About</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('recommendations')}
+          onClick={() => setActiveTab('background')}
           className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
-            activeTab === 'recommendations'
+            activeTab === 'background'
               ? 'border-blue-600 text-blue-600 dark:text-blue-400'
               : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
           }`}
         >
-          <ThumbsUp className="h-4 w-4" />
-          <span>Recommendations ({profile.recommendations.length})</span>
+          <Briefcase className="h-4 w-4" />
+          <span>Experience & Education</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('network')}
+          className={`px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 ${
+            activeTab === 'network'
+              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          <span>Network ({connectionCount.toLocaleString()})</span>
         </button>
       </div>
 
-      {/* Tab 1: Overview & Credentials */}
-      {activeTab === 'overview' && (
+      {/* Tab 1: Posts — everything this member has shared with the community */}
+      {activeTab === 'posts' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                <MessageSquare className="h-5 w-5 text-blue-600" />
+                Posts & Clinical Updates
+              </h2>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Everything {firstNameOf(profile.name)} has shared with the community — cases, pearls and discussions
+              </p>
+            </div>
+            {isCurrentUser && onOpenNewPost && (
+              <button
+                onClick={onOpenNewPost}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Post
+              </button>
+            )}
+          </div>
+
+          {doctorPosts.length === 0 ? (
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-10 text-center space-y-2 shadow-2xs">
+              <div className="h-11 w-11 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center mx-auto text-neutral-400">
+                <MessageSquare className="h-5 w-5" />
+              </div>
+              <h3 className="text-sm font-bold text-neutral-900 dark:text-white">No posts yet</h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto">
+                {isCurrentUser
+                  ? 'Share your first clinical pearl or case and it will appear here for your network.'
+                  : `${profile.name} hasn't posted yet — connect to see their updates in your feed.`}
+              </p>
+              {isCurrentUser && onOpenNewPost && (
+                <button
+                  onClick={onOpenNewPost}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-500 transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Create your first post
+                </button>
+              )}
+            </div>
+          ) : (
+            doctorPosts.map((post) => (
+              <article
+                key={post.id}
+                className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-5 shadow-2xs space-y-3"
+              >
+                {/* Author strip */}
+                <div className="flex items-center gap-3">
+                  <img
+                    src={post.author.avatar}
+                    alt={post.author.name}
+                    className="h-10 w-10 rounded-full object-cover ring-2 ring-neutral-200 dark:ring-neutral-700"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-neutral-900 dark:text-white leading-tight">
+                      {post.author.name}
+                      <span className="ml-2 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                        {post.author.credentials}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                      {post.createdAt} • Shared with the community
+                    </p>
+                  </div>
+                  {post.cardCategory && (
+                    <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700">
+                      {POST_CATEGORY_LABELS[post.cardCategory] ?? post.cardCategory}
+                    </span>
+                  )}
+                </div>
+
+                {post.pearlHeadline && (
+                  <p className="text-sm font-bold text-neutral-900 dark:text-white leading-snug">
+                    “{post.pearlHeadline}”
+                  </p>
+                )}
+
+                <p className="text-sm text-neutral-800 dark:text-neutral-200 whitespace-pre-line leading-relaxed">
+                  {post.content}
+                </p>
+
+                {post.images && post.images.length > 0 && (
+                  <div className={`grid gap-2 ${post.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {post.images.map((img, i) => (
+                      <img
+                        key={i}
+                        src={img}
+                        alt={post.imageAlts?.[i] ?? 'Post attachment'}
+                        className={`w-full rounded-xl object-cover border border-neutral-200 dark:border-neutral-800 ${
+                          post.images!.length > 1 ? 'h-44' : 'max-h-[420px]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {post.tags && post.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {post.tags.map((tag) => (
+                      <span key={tag} className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Engagement row */}
+                <div className="flex items-center gap-5 pt-3 border-t border-neutral-100 dark:border-neutral-800/80 text-xs text-neutral-500 dark:text-neutral-400">
+                  <span className="flex items-center gap-1.5">
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                    {post.likes} likes
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    {post.comments.length} {post.comments.length === 1 ? 'reply' : 'replies'}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Share2 className="h-3.5 w-3.5" />
+                    {post.reposts} reposts
+                  </span>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: About — practice philosophy, community endorsements, peer recommendations */}
+      {activeTab === 'about' && (
         <div className="space-y-4">
           {/* About Section */}
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs">
@@ -514,7 +670,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
           </div>
 
-          {/* Clinical Specialties & Peer Endorsement Engine (LinkedIn Hallmark Feature) */}
+          {/* Clinical Specialties & Peer Endorsement Engine */}
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -532,7 +688,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {profile.clinicalSpecialties.map((spec) => (
+              {profile.clinicalSpecialties.map((spec: SpecialtyEndorsement) => (
                 <div
                   key={spec.id}
                   className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/90 bg-neutral-50/50 dark:bg-[#131316] hover:border-blue-300 dark:hover:border-blue-800 transition-all flex flex-col justify-between space-y-3"
@@ -587,12 +743,66 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
           </div>
 
-          {/* Clinical Practice Experience (LinkedIn Style Timeline) */}
+          {/* Peer Recommendations */}
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                  <ThumbsUp className="h-5 w-5 text-blue-600" />
+                  Peer Recommendations
+                </h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Written by colleagues across the network — co-managers, faculty and clinical partners
+                </p>
+              </div>
+              {isCurrentUser && (
+                <button
+                  onClick={() => alert('Recommendation request link generated for your peers!')}
+                  className="text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Request Recommendation
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              {profile.recommendations.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={rec.authorAvatar}
+                      alt={rec.authorName}
+                      className="h-11 w-11 rounded-full object-cover ring-2 ring-blue-500/20"
+                    />
+                    <div>
+                      <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">{rec.authorName}</h3>
+                      <p className="text-xs font-medium text-blue-600 dark:text-blue-400">{rec.authorTitle}</p>
+                      <p className="text-[11px] text-neutral-500">{rec.authorClinic} • {rec.date}</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-neutral-500 italic">Relationship: {rec.relationship}</p>
+                  <p className="text-sm text-neutral-800 dark:text-neutral-200 leading-relaxed pt-1">
+                    "{rec.text}"
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: Experience & Education — professional background */}
+      {activeTab === 'background' && (
+        <div className="space-y-4">
+          {/* Clinical Practice Experience (Timeline) */}
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                 <Briefcase className="h-5 w-5 text-blue-600" />
-                Clinical Experience & Practice Appointments
+                Experience & Practice Appointments
               </h2>
               {isCurrentUser && (
                 <button onClick={onEditProfile} className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1">
@@ -602,7 +812,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
 
             <div className="space-y-6">
-              {profile.experiences.map((exp, index) => (
+              {profile.experiences.map((exp) => (
                 <div key={exp.id} className="relative pl-6 border-l-2 border-neutral-200 dark:border-neutral-800 pb-2 last:pb-0">
                   {/* Timeline bullet */}
                   <div className={`absolute -left-[9px] top-1 h-4 w-4 rounded-full border-2 border-white dark:border-[#18181b] ${
@@ -695,7 +905,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
               <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                Board Certifications, Fellowships & Medical Credentials
+                Certifications & Licensure
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -729,7 +939,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
               <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                 <Eye className="h-5 w-5 text-purple-600" />
-                Diagnostic Instrumentation & Clinical Equipment Proficiency
+                Diagnostic Instrumentation Proficiency
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -750,213 +960,209 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </div>
             </div>
           )}
-        </div>
-      )}
 
-      {/* Tab 2: Clinical Case Portfolio */}
-      {activeTab === 'cases' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs">
-            <div className="flex items-center justify-between mb-4">
+          {/* Publications & CE */}
+          {profile.publications.length > 0 && (
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
               <div>
-                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-                  Featured Clinical Case Showcase
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-blue-600" />
+                  Publications & Continuing Education
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  De-identified anterior segment photographs, profilometry maps, and therapeutic outcomes
+                  Indexed in PubMed / MEDLINE and major eye care & vision science society proceedings
                 </p>
               </div>
-              <button
-                onClick={onOpenNewPost}
-                className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
-              >
-                <Plus className="h-4 w-4" /> Publish New Case
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {doctorPosts
-                .filter((p) => p.images && p.images.length > 0)
-                .map((post) => (
+              <div className="space-y-4">
+                {profile.publications.map((pub) => (
                   <div
-                    key={post.id}
-                    className="group overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] hover:shadow-md transition-all"
+                    key={pub.id}
+                    className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-2"
                   >
-                    <div className="relative aspect-video overflow-hidden bg-black">
-                      <img
-                        src={post.images![0]}
-                        alt="Clinical case"
-                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute top-2 right-2 bg-black/70 backdrop-blur-md px-2 py-0.5 rounded text-[10px] font-semibold text-white">
-                        {post.clinicalMetadata?.instrumentUsed || 'Biomicroscopy'}
+                    <h3 className="text-sm sm:text-base font-bold text-neutral-900 dark:text-neutral-100 leading-snug">
+                      {pub.title}
+                    </h3>
+                    <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                      {pub.journal} • {pub.publicationDate}
+                    </p>
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      <strong>Authors:</strong> {pub.authors}
+                    </p>
+                    <p className="text-xs text-neutral-700 dark:text-neutral-300 italic bg-white dark:bg-[#18181b] p-3 rounded-lg border border-neutral-200/70 dark:border-neutral-800/70">
+                      "{pub.abstractSnippet}"
+                    </p>
+                    {pub.doi && (
+                      <div className="pt-1 flex items-center gap-2 text-xs">
+                        <span className="font-mono text-[11px] text-neutral-500">DOI: {pub.doi}</span>
+                        <a
+                          href={pub.link || '#'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:underline flex items-center gap-1 font-medium"
+                        >
+                          Read Publication <ExternalLink className="h-3 w-3" />
+                        </a>
                       </div>
-                    </div>
-
-                    <div className="p-4 space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded">
-                          {post.clinicalMetadata?.patientAgeSex || 'Case'}
-                        </span>
-                        <span className="text-xs text-neutral-400">{post.createdAt}</span>
-                      </div>
-                      <p className="text-xs text-neutral-800 dark:text-neutral-200 font-medium line-clamp-3">
-                        {post.content}
-                      </p>
-                      <div className="flex items-center justify-between pt-2 border-t border-neutral-200/60 dark:border-neutral-800/60 text-xs text-neutral-500">
-                        <span>{post.likes} Colleagues Applauded</span>
-                        <span>{post.comments.length} Discussion Replies</span>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Tab 3: Activity & Threads */}
-      {activeTab === 'activity' && (
-        <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
-              Threads & Clinical Discussions by {profile.name}
-            </h2>
-            <button
-              onClick={onOpenNewPost}
-              className="text-xs font-semibold text-blue-600 hover:underline"
-            >
-              Start Thread
-            </button>
-          </div>
-
-          <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
-            {doctorPosts.map((post) => (
-              <div key={post.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
-                <div className="flex items-center gap-2 text-xs text-neutral-500">
-                  <span className="font-semibold text-neutral-900 dark:text-neutral-100">{post.author.name}</span>
-                  <span>posted {post.createdAt}</span>
-                </div>
-                <p className="text-sm text-neutral-800 dark:text-neutral-200 whitespace-pre-line leading-relaxed">
-                  {post.content}
-                </p>
-                {post.images && (
-                  <div className="grid grid-cols-2 gap-2 mt-2">
-                    {post.images.map((img, i) => (
-                      <img key={i} src={img} alt="Post asset" className="rounded-lg h-40 w-full object-cover" />
-                    ))}
-                  </div>
-                )}
-                <div className="flex items-center gap-4 text-xs text-neutral-500 pt-2">
-                  <span>❤️ {post.likes} likes</span>
-                  <span>🔄 {post.reposts} reposts</span>
-                  <span>💬 {post.comments.length} replies</span>
-                </div>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 4: Publications & CE */}
-      {activeTab === 'publications' && (
-        <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                <FileText className="h-5 w-5 text-blue-600" />
-                Peer-Reviewed Publications & Continuing Education (CE)
-              </h2>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Indexed in PubMed / MEDLINE and major eye care & vision science society proceedings
-              </p>
+      {/* Tab 4: Network — mutual connections & followers */}
+      {activeTab === 'network' && (
+        <div className="space-y-4">
+          {/* Stat strip */}
+          <div className="grid grid-cols-3 gap-4">
+            <div className="p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] shadow-2xs">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-1">Connections</span>
+              <span className="text-2xl font-black text-neutral-900 dark:text-white">{connectionCount.toLocaleString()}</span>
+              <span className="text-[10px] text-neutral-400 block mt-0.5">Verified peers in {isCurrentUser ? 'your' : `${firstNameOf(profile.name)}'s`} network</span>
+            </div>
+            <div className="p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] shadow-2xs">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-1">Followers</span>
+              <span className="text-2xl font-black text-neutral-900 dark:text-white">{profile.followersCount.toLocaleString()}</span>
+              <span className="text-[10px] text-neutral-400 block mt-0.5">Members following {isCurrentUser ? 'your' : `${firstNameOf(profile.name)}'s`} posts</span>
+            </div>
+            <div className="p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] shadow-2xs">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-1">Profile Views</span>
+              <span className="text-2xl font-black text-neutral-900 dark:text-white">{profile.profileViewsThisWeek.toLocaleString()}</span>
+              <span className="text-[10px] text-neutral-400 block mt-0.5">In the past 7 days</span>
             </div>
           </div>
 
-          <div className="space-y-4">
-            {profile.publications.map((pub) => (
-              <div
-                key={pub.id}
-                className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-2"
-              >
-                <h3 className="text-sm sm:text-base font-bold text-neutral-900 dark:text-neutral-100 leading-snug">
-                  {pub.title}
-                </h3>
-                <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                  {pub.journal} • {pub.publicationDate}
+          {/* Mutual Connections */}
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                  <Users className="h-5 w-5 text-blue-600" />
+                  {isCurrentUser ? 'Your Connections' : 'Mutual Connections'}
+                </h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {isCurrentUser
+                    ? 'Colleagues you are connected with across the network'
+                    : `You and ${firstNameOf(profile.name)} share ${mutualCount} connections`}
                 </p>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                  <strong>Authors:</strong> {pub.authors}
-                </p>
-                <p className="text-xs text-neutral-700 dark:text-neutral-300 italic bg-white dark:bg-[#18181b] p-3 rounded-lg border border-neutral-200/70 dark:border-neutral-800/70">
-                  "{pub.abstractSnippet}"
-                </p>
-                {pub.doi && (
-                  <div className="pt-1 flex items-center gap-2 text-xs">
-                    <span className="font-mono text-[11px] text-neutral-500">DOI: {pub.doi}</span>
-                    <a
-                      href={pub.link || '#'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:underline flex items-center gap-1 font-medium"
+              </div>
+              {!isCurrentUser && mutualCount > mutualConnections.length && (
+                <span className="shrink-0 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800/50">
+                  {mutualCount} shared
+                </span>
+              )}
+            </div>
+
+            {mutualConnections.length === 0 ? (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                The network is growing — connect with members from the Eye Care Directory.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {mutualConnections.map((doc) => {
+                  const rowConnected = networkConnectedIds.has(doc.id) || isConnected;
+                  return (
+                    <div
+                      key={doc.id}
+                      className="flex items-center gap-3 p-3 rounded-xl border border-neutral-200 dark:border-neutral-800/90 bg-neutral-50/50 dark:bg-[#131316]"
                     >
-                      Read Publication <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                )}
+                      <img
+                        src={doc.avatar}
+                        alt={doc.name}
+                        className="h-10 w-10 rounded-full object-cover ring-2 ring-neutral-200 dark:ring-neutral-700 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <button
+                          onClick={() => onSwitchDoctor?.(doc.id)}
+                          className="text-sm font-bold text-neutral-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors truncate block max-w-full"
+                        >
+                          {doc.name}
+                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                          <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 truncate max-w-[140px]">
+                            {doc.credentials}
+                          </span>
+                          <RoleChipSmall roleId={doc.profession} />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => onSwitchDoctor?.(doc.id)}
+                          className="px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#202024] text-[11px] font-bold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                        >
+                          View
+                        </button>
+                        {!isCurrentUser && (
+                          <button
+                            onClick={() => handleNetworkConnect(doc.id)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors flex items-center gap-1 ${
+                              rowConnected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300/40'
+                                : 'bg-blue-600 hover:bg-blue-500 text-white'
+                            }`}
+                          >
+                            {rowConnected ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {rowConnected ? 'Connected' : 'Connect'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+            )}
 
-      {/* Tab 5: Recommendations */}
-      {activeTab === 'recommendations' && (
-        <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                <ThumbsUp className="h-5 w-5 text-blue-600" />
-                Peer & Surgical Co-Management Recommendations
-              </h2>
+            {!isCurrentUser && mutualCount > mutualConnections.length && (
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Verified written endorsements from cornea surgeons, academic faculty, and clinical partners
+                + {mutualCount - mutualConnections.length} more shared connections
               </p>
-            </div>
-            {isCurrentUser && (
-              <button
-                onClick={() => alert('Recommendation request link generated for your peers!')}
-                className="text-xs font-semibold text-blue-600 hover:underline"
-              >
-                Request Recommendation
-              </button>
             )}
           </div>
 
-          <div className="space-y-4">
-            {profile.recommendations.map((rec) => (
-              <div
-                key={rec.id}
-                className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-3"
-              >
-                <div className="flex items-center gap-3">
-                  <img
-                    src={rec.authorAvatar}
-                    alt={rec.authorName}
-                    className="h-11 w-11 rounded-full object-cover ring-2 ring-blue-500/20"
-                  />
-                  <div>
-                    <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">{rec.authorName}</h3>
-                    <p className="text-xs font-medium text-blue-600 dark:text-blue-400">{rec.authorTitle}</p>
-                    <p className="text-[11px] text-neutral-500">{rec.authorClinic} • {rec.date}</p>
-                  </div>
-                </div>
-                <p className="text-xs text-neutral-500 italic">Relationship: {rec.relationship}</p>
-                <p className="text-sm text-neutral-800 dark:text-neutral-200 leading-relaxed pt-1">
-                  "{rec.text}"
-                </p>
+          {/* Followers */}
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                <Eye className="h-5 w-5 text-purple-600" />
+                Followers
+              </h2>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Members who follow {isCurrentUser ? 'your' : `${firstNameOf(profile.name)}'s`} posts and clinical updates
+              </p>
+            </div>
+
+            {followersPreview.length === 0 ? (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                No followers yet — share a clinical pearl to grow your audience.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {followersPreview.map((doc) => (
+                  <button
+                    key={doc.id}
+                    onClick={() => onSwitchDoctor?.(doc.id)}
+                    className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/90 bg-neutral-50/50 dark:bg-[#131316] hover:border-blue-300 dark:hover:border-blue-800 transition-all flex flex-col items-center text-center gap-2"
+                  >
+                    <img
+                      src={doc.avatar}
+                      alt={doc.name}
+                      className="h-12 w-12 rounded-full object-cover ring-2 ring-neutral-200 dark:ring-neutral-700"
+                    />
+                    <span className="text-xs font-bold text-neutral-900 dark:text-white line-clamp-1">
+                      {doc.name}
+                    </span>
+                    <RoleChipSmall roleId={doc.profession} />
+                  </button>
+                ))}
               </div>
-            ))}
+            )}
+
+            <p className="text-xs text-neutral-400">
+              Showing {followersPreview.length} of {profile.followersCount.toLocaleString()} followers
+            </p>
           </div>
         </div>
       )}
@@ -991,7 +1197,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                   <CheckCircle2 className="h-12 w-12 text-emerald-600 mx-auto" />
                   <h4 className="text-base font-bold text-neutral-900 dark:text-neutral-100">Consult Request Sent</h4>
                   <p className="text-xs text-neutral-500">
-                    Dr. {profile.name} has been notified and will review your referral via secure clinic messaging.
+                    {profile.name} has been notified and will review your referral via secure clinic messaging.
                   </p>
                 </div>
               ) : (

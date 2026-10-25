@@ -2,29 +2,19 @@ import React, { useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Search,
-  MapPin,
   Sparkles,
-  Flame,
-  Award,
   ShieldCheck,
-  UserCheck,
   UserPlus,
   MessageSquare,
-  ChevronRight,
-  Filter,
   Check,
   Eye,
   Send,
-  Navigation,
-  BookOpen,
-  Activity,
-  Stethoscope,
   X,
-  SlidersHorizontal,
   Compass,
   ArrowUpRight,
-  GraduationCap,
-  Users
+  Users,
+  ChevronDown,
+  Award
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
 import {
@@ -83,10 +73,8 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProfessionFilter, setSelectedProfessionFilter] = useState<string>('all');
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all');
-  const [onlyNearby, setOnlyNearby] = useState<boolean>(false);
-  const [onlyHighConcordance, setOnlyHighConcordance] = useState<boolean>(false);
-  const [onlyNewFellows, setOnlyNewFellows] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<'concordance' | 'distance' | 'pearls' | 'name'>('concordance');
+  const [onlyNewMembers, setOnlyNewMembers] = useState<boolean>(false);
+  const [sortBy, setSortBy] = useState<'connections' | 'pearls' | 'name'>('connections');
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
 
   const [connectedDoctorIds, setConnectedDoctorIds] = useState<Set<string>>(
@@ -120,13 +108,13 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
     }, 1800);
   };
 
-  // Spotlight colleagues (top recommended colleagues curated without needing a separate tab)
+  // Spotlight colleagues — community-first curation: the most connected verified
+  // voices on the network (no opaque scoring, no synthetic ranking metrics).
   const spotlightDoctors = useMemo(() => {
-    return allDoctors.filter(
-      (doc) =>
-        doc.id !== currentUser.id &&
-        (doc.peerConcordance !== undefined && doc.peerConcordance >= 96)
-    ).slice(0, 4);
+    return [...allDoctors]
+      .filter((doc) => doc.id !== currentUser.id && doc.verified)
+      .sort((a, b) => (b.connectionsCount ?? 0) - (a.connectionsCount ?? 0))
+      .slice(0, 4);
   }, [allDoctors, currentUser]);
 
   // Search + specialty + quick-toggle predicate, shared by the result list and the
@@ -152,17 +140,15 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
       const matchesSpecialty =
         selectedSpecialty === 'all' || doc.subspecialtyCategory === selectedSpecialty;
 
-      // Smart quick filters (toggles, not tabs)
-      const matchesNearby = !onlyNearby || (doc.distanceMiles !== undefined && doc.distanceMiles <= 50);
-      const matchesConcordance = !onlyHighConcordance || (doc.peerConcordance !== undefined && doc.peerConcordance >= 95);
-      const matchesNewFellows = !onlyNewFellows || !!doc.isNew;
+      // Community quick filter
+      const matchesNewMembers = !onlyNewMembers || !!doc.isNew;
 
-      return matchesSearch && matchesSpecialty && matchesNearby && matchesConcordance && matchesNewFellows;
+      return matchesSearch && matchesSpecialty && matchesNewMembers;
     },
-    [searchQuery, selectedSpecialty, onlyNearby, onlyHighConcordance, onlyNewFellows]
+    [searchQuery, selectedSpecialty, onlyNewMembers]
   );
 
-  // Unified Filtered and sorted doctors (NO TABS!) — base filters × profession chip
+  // Unified filtered and sorted doctors (NO TABS!) — base filters × profession chip
   const filteredAndSortedDoctors = useMemo(() => {
     const list = allDoctors.filter(
       (doc) =>
@@ -170,19 +156,16 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
         matchesDirectoryFilter(professionOf(doc), selectedProfessionFilter)
     );
 
-    // Sorting
+    // Sorting — community signals only (network size, cited pearls, name)
     return list.sort((a, b) => {
-      if (sortBy === 'distance') {
-        return (a.distanceMiles ?? 9999) - (b.distanceMiles ?? 9999);
-      }
       if (sortBy === 'pearls') {
         return (b.pearlsCited ?? 0) - (a.pearlsCited ?? 0);
       }
       if (sortBy === 'name') {
         return a.name.localeCompare(b.name);
       }
-      // default: highest peer concordance
-      return (b.peerConcordance ?? 0) - (a.peerConcordance ?? 0);
+      // default: largest professional network
+      return (b.connectionsCount ?? 0) - (a.connectionsCount ?? 0);
     });
   }, [allDoctors, matchesBaseFilters, selectedProfessionFilter, sortBy]);
 
@@ -202,24 +185,6 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
     return counts;
   }, [allDoctors, matchesBaseFilters]);
 
-  const activeFiltersCount =
-    (selectedProfessionFilter !== 'all' ? 1 : 0) +
-    (selectedSpecialty !== 'all' ? 1 : 0) +
-    (onlyNearby ? 1 : 0) +
-    (onlyHighConcordance ? 1 : 0) +
-    (onlyNewFellows ? 1 : 0) +
-    (searchQuery.trim() ? 1 : 0);
-
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setSelectedProfessionFilter('all');
-    setSelectedSpecialty('all');
-    setOnlyNearby(false);
-    setOnlyHighConcordance(false);
-    setOnlyNewFellows(false);
-    setSortBy('concordance');
-  };
-
   const specialtiesList = [
     { id: 'all', label: 'All Specialties' },
     { id: 'Cornea & Sclerals', label: 'Cornea & Sclerals' },
@@ -229,9 +194,56 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
     { id: 'Retina & Surgical', label: 'Retina & Surgical' },
   ];
 
+  // Active filter summary — rendered as removable chips in the results bar
+  const activeProfessionFilter = 
+    selectedProfessionFilter !== 'all'
+      ? DIRECTORY_FILTERS.find((f) => f.id === selectedProfessionFilter)
+      : null;
+  const activeSpecialtyFilter =
+    selectedSpecialty !== 'all'
+      ? specialtiesList.find((s) => s.id === selectedSpecialty)
+      : null;
+  const activeFilterChips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (searchQuery.trim()) {
+    activeFilterChips.push({
+      key: 'search',
+      label: `“${searchQuery.trim()}”`,
+      onRemove: () => setSearchQuery(''),
+    });
+  }
+  if (activeProfessionFilter) {
+    activeFilterChips.push({
+      key: 'profession',
+      label: activeProfessionFilter.label,
+      onRemove: () => setSelectedProfessionFilter('all'),
+    });
+  }
+  if (activeSpecialtyFilter) {
+    activeFilterChips.push({
+      key: 'specialty',
+      label: activeSpecialtyFilter.label,
+      onRemove: () => setSelectedSpecialty('all'),
+    });
+  }
+  if (onlyNewMembers) {
+    activeFilterChips.push({
+      key: 'new',
+      label: 'New members',
+      onRemove: () => setOnlyNewMembers(false),
+    });
+  }
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedProfessionFilter('all');
+    setSelectedSpecialty('all');
+    setOnlyNewMembers(false);
+    setSortBy('connections');
+  };
+
   return (
     <div className="w-full space-y-6">
-      {/* Top Banner: Doctor Profiles & Global Referral Network */}
+      {/* Top Banner: Member Profiles & Global Referral Network */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-blue-900 via-indigo-950 to-neutral-900 p-6 sm:p-7 text-white shadow-sm border border-neutral-800">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="space-y-1.5">
@@ -248,7 +260,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
               Eye Care Directory
             </h1>
             <p className="text-xs sm:text-sm text-neutral-300 max-w-2xl leading-relaxed">
-              Find your colleagues across every discipline — ophthalmology, optometry, opticians, orthoptists, nurses, technicians, scientists, educators and trainees. Seamlessly connect, consult, or inspect full clinical CVs.
+              Meet the people behind the profession — ophthalmologists, optometrists, opticians, orthoptists, nurses, technicians, scientists, educators and trainees. Follow their work, read their posts, and grow your network.
             </p>
           </div>
 
@@ -272,14 +284,14 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                   onClick={() => onViewDoctorProfile(currentUser.id)}
                   className="text-[11px] font-bold text-blue-300 hover:text-white transition-colors"
                 >
-                  My Public Profile →
+                  My Profile →
                 </button>
                 {onEditProfile && (
                   <button
                     onClick={onEditProfile}
                     className="text-[10px] font-medium text-neutral-400 hover:text-white underline transition-colors"
                   >
-                    Edit CV
+                    Edit Profile
                   </button>
                 )}
               </div>
@@ -300,7 +312,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                 Spotlight & Suggested Colleagues
               </h2>
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                Peer-matched by subspecialty synergy and high diagnostic concordance
+                The most connected verified voices across the community
               </p>
             </div>
           </div>
@@ -331,17 +343,10 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex flex-col items-end">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/50">
-                        <Activity className="h-2.5 w-2.5" />
-                        {doc.peerConcordance}% Concordance
-                      </span>
-                      {doc.distanceMiles !== undefined && (
-                        <span className="text-[10px] text-neutral-400 mt-1 flex items-center gap-0.5">
-                          <MapPin className="h-2.5 w-2.5" /> {doc.distanceMiles} mi away
-                        </span>
-                      )}
-                    </div>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/50">
+                      <Users className="h-2.5 w-2.5" />
+                      {doc.connectionsCount.toLocaleString()} connections
+                    </span>
                   </div>
 
                   <h3 className="font-bold text-sm text-neutral-900 dark:text-white line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
@@ -354,11 +359,11 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     <RoleBadge profession={professionOf(doc)} />
                   </div>
                   <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1 line-clamp-1">
-                    {doc.clinicName}
+                    {doc.clinicName} • {doc.location}
                   </p>
-                  <span className="inline-block mt-2 px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-[10px] font-medium text-neutral-700 dark:text-neutral-300">
-                    {doc.subspecialtyCategory}
-                  </span>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-2 line-clamp-2 leading-relaxed">
+                    {doc.about}
+                  </p>
                 </div>
 
                 <div className="pt-3 mt-3 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center gap-2">
@@ -366,7 +371,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     onClick={() => onViewDoctorProfile(doc.id)}
                     className="flex-1 py-1.5 px-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-bold transition-all text-center"
                   >
-                    View CV
+                    View Profile
                   </button>
 
                   <button
@@ -394,10 +399,10 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
         </div>
       </section>
 
-      {/* Unified Colleagues Directory Toolbar (Single-Page, Frictionless UX - NO TABS) */}
-      <div className="space-y-3 bg-white dark:bg-[#18181c] p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-2xs">
-        {/* Search Bar & Quick Toggles */}
-        <div className="flex flex-col md:flex-row md:items-center gap-3">
+      {/* Unified Members Directory Toolbar (Single-Page, Frictionless UX - NO TABS) */}
+      <div className="rounded-2xl bg-white dark:bg-[#18181c] border border-neutral-200 dark:border-neutral-800 shadow-2xs overflow-hidden">
+        {/* Row 1 — Search + Sort + View mode */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 p-3.5">
           {/* Search Omnibox */}
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
@@ -405,8 +410,8 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, profession, credential, clinic, city, or tech (e.g. Scleral, AS-OCT)..."
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs sm:text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              placeholder="Search members — name, clinic, specialty, city, or technology…"
+              className="w-full h-10 pl-10 pr-9 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white dark:focus:bg-neutral-900 transition-all"
             />
             {searchQuery && (
               <button
@@ -418,70 +423,30 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
             )}
           </div>
 
-          {/* Quick Filter Pill Switches (Fast toggles, no tab fragmentation!) */}
-          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-            {/* Near Me Toggle */}
-            <button
-              onClick={() => setOnlyNearby(!onlyNearby)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap min-h-[38px] ${
-                onlyNearby
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              <span>Near Me (≤50 mi)</span>
-            </button>
-
-            {/* High Concordance Toggle */}
-            <button
-              onClick={() => setOnlyHighConcordance(!onlyHighConcordance)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap min-h-[38px] ${
-                onlyHighConcordance
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-              }`}
-            >
-              <Activity className="h-3.5 w-3.5" />
-              <span>95%+ Concordance</span>
-            </button>
-
-            {/* New Fellows Toggle */}
-            <button
-              onClick={() => setOnlyNewFellows(!onlyNewFellows)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap min-h-[38px] ${
-                onlyNewFellows
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-              }`}
-            >
-              <GraduationCap className="h-3.5 w-3.5" />
-              <span>New Fellows</span>
-            </button>
-
-            {/* Sort Dropdown */}
-            <div className="relative shrink-0">
+          <div className="flex items-center gap-2">
+            {/* Sort */}
+            <div className="relative flex-1 lg:flex-none">
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="appearance-none bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-semibold py-2 pl-3 pr-8 rounded-xl border-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer min-h-[38px]"
+                aria-label="Sort members"
+                className="appearance-none h-10 w-full lg:w-auto bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-800 dark:text-neutral-200 text-xs font-semibold rounded-xl pl-3.5 pr-9 cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
               >
-                <option value="concordance">Sort: Concordance</option>
-                <option value="distance">Sort: Nearest</option>
-                <option value="pearls">Sort: Most Pearls</option>
-                <option value="name">Sort: Name (A-Z)</option>
+                <option value="connections">Most Connected</option>
+                <option value="pearls">Most Pearls Cited</option>
+                <option value="name">Name (A–Z)</option>
               </select>
-              <SlidersHorizontal className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-400 pointer-events-none" />
+              <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-400 pointer-events-none" />
             </div>
 
             {/* View Mode Toggle */}
-            <div className="hidden sm:flex items-center bg-neutral-100 dark:bg-neutral-800 p-0.5 rounded-xl border border-neutral-200/50 dark:border-neutral-700/50">
+            <div className="flex items-center bg-neutral-50 dark:bg-neutral-900 p-0.5 rounded-xl border border-neutral-200 dark:border-neutral-800">
               <button
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                className={`p-2 rounded-lg transition-colors ${
                   viewMode === 'grid'
                     ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-white shadow-2xs'
-                    : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                    : 'text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
                 }`}
                 title="Grid View"
               >
@@ -494,10 +459,10 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
               </button>
               <button
                 onClick={() => setViewMode('compact')}
-                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                className={`p-2 rounded-lg transition-colors ${
                   viewMode === 'compact'
                     ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-white shadow-2xs'
-                    : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                    : 'text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
                 }`}
                 title="List View"
               >
@@ -511,73 +476,107 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
           </div>
         </div>
 
-        {/* Profession Filter Chips (whole-ecosystem roles — sits above specialty filters) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-1 border-t border-neutral-100 dark:border-neutral-800/80">
-          <span className="text-[11px] font-semibold text-neutral-400 shrink-0 mr-1 flex items-center gap-1">
-            <Users className="h-3 w-3" /> Profession:
-          </span>
-          {DIRECTORY_FILTERS.map((filter) => {
-            const isActive = selectedProfessionFilter === filter.id;
-            return (
-              <button
-                key={filter.id}
-                onClick={() => setSelectedProfessionFilter(filter.id)}
-                title={isActive ? `Showing all: ${filter.label}` : `Filter by ${filter.label}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition-all border ${
-                  isActive
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-2xs font-semibold'
-                    : 'bg-neutral-100 dark:bg-neutral-800/60 border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-                }`}
-              >
-                {filter.label}
-                <span
-                  className={`px-1.5 py-px rounded-full text-[10px] font-bold ${
+        {/* Row 2 — Profession chips (whole-ecosystem roles, faceted counts) */}
+        <div className="px-3.5 pb-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-2">
+            Profession
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {DIRECTORY_FILTERS.map((filter) => {
+              const isActive = selectedProfessionFilter === filter.id;
+              return (
+                <button
+                  key={filter.id}
+                  onClick={() => setSelectedProfessionFilter(filter.id)}
+                  title={isActive ? `Showing all: ${filter.label}` : `Filter by ${filter.label}`}
+                  className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs whitespace-nowrap transition-all border ${
                     isActive
-                      ? 'bg-white/20 text-white'
-                      : 'bg-neutral-200/80 dark:bg-neutral-700/60 text-neutral-500 dark:text-neutral-300'
+                      ? 'bg-neutral-900 dark:bg-white border-neutral-900 dark:border-white text-white dark:text-neutral-900 font-semibold shadow-2xs'
+                      : 'bg-transparent border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:border-neutral-400 dark:hover:border-neutral-600 hover:text-neutral-900 dark:hover:text-white'
                   }`}
                 >
-                  {professionCounts[filter.id] ?? 0}
-                </span>
-              </button>
-            );
-          })}
+                  {filter.label}
+                  <span className={`text-[10px] font-bold tabular-nums ${isActive ? 'opacity-70' : 'text-neutral-400'}`}>
+                    {professionCounts[filter.id] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Specialty Filter Chips (Inline row) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-1 border-t border-neutral-100 dark:border-neutral-800/80">
-          <span className="text-[11px] font-semibold text-neutral-400 shrink-0 mr-1 flex items-center gap-1">
-            <Filter className="h-3 w-3" /> Specialty:
-          </span>
-          {specialtiesList.map((item) => (
+        {/* Row 3 — Specialty chips + community quick filter */}
+        <div className="px-3.5 pb-3.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-2">
+            Specialty
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {specialtiesList.map((item) => {
+              const isActive = selectedSpecialty === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setSelectedSpecialty(item.id)}
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-all border ${
+                    isActive
+                      ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-semibold'
+                      : 'bg-transparent border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 hover:border-blue-300 dark:hover:border-blue-800 hover:text-blue-700 dark:hover:text-blue-300'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+
+            <span className="w-px h-6 self-center bg-neutral-200 dark:bg-neutral-800 mx-1" aria-hidden="true" />
+
             <button
-              key={item.id}
-              onClick={() => setSelectedSpecialty(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
-                selectedSpecialty === item.id
-                  ? 'bg-blue-600 text-white shadow-2xs font-semibold'
-                  : 'bg-neutral-100 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+              onClick={() => setOnlyNewMembers(!onlyNewMembers)}
+              title="Recently joined verified members"
+              className={`flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-all border ${
+                onlyNewMembers
+                  ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold'
+                  : 'bg-transparent border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 hover:border-amber-300 dark:hover:border-amber-800 hover:text-amber-700 dark:hover:text-amber-300'
               }`}
             >
-              {item.label}
+              <Award className="h-3 w-3" />
+              New members
             </button>
-          ))}
+          </div>
         </div>
 
-        {/* Active Filter Summary Bar */}
-        <div className="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400 pt-1">
-          <span className="font-medium">
-            Showing <strong className="text-neutral-900 dark:text-white font-bold">{filteredAndSortedDoctors.length}</strong> eye care professionals
-            {activeFiltersCount > 0 && ` (${activeFiltersCount} filter applied)`}
+        {/* Row 4 — Results summary + removable active filter chips */}
+        <div className="px-3.5 py-2.5 border-t border-neutral-100 dark:border-neutral-800/80 bg-neutral-50/60 dark:bg-neutral-900/40 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            Showing <strong className="text-neutral-900 dark:text-white font-bold">{filteredAndSortedDoctors.length}</strong>{' '}
+            {filteredAndSortedDoctors.length === 1 ? 'member' : 'members'}
           </span>
 
-          {activeFiltersCount > 0 && (
-            <button
-              onClick={handleResetFilters}
-              className="text-xs text-blue-600 dark:text-blue-400 hover:underline font-semibold flex items-center gap-1"
-            >
-              <X className="h-3 w-3" /> Clear all filters
-            </button>
+          {activeFilterChips.length > 0 && (
+            <>
+              <span className="w-px h-4 bg-neutral-200 dark:bg-neutral-700" aria-hidden="true" />
+              {activeFilterChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex items-center gap-1 h-6 pl-2 pr-1 rounded-md bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-[11px] font-medium text-neutral-700 dark:text-neutral-300 shadow-2xs"
+                >
+                  {chip.label}
+                  <button
+                    onClick={chip.onRemove}
+                    className="p-0.5 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-white transition-colors"
+                    title="Remove filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                onClick={handleResetFilters}
+                className="ml-auto text-xs text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+              >
+                Clear all
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -589,10 +588,10 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
             <Compass className="h-6 w-6" />
           </div>
           <h3 className="text-base font-bold text-neutral-900 dark:text-white">
-            No eye care professionals match your current criteria
+            No members match your current filters
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto">
-            Try broadening your search, switching profession or specialty filters, or expanding your referral proximity distance.
+            Try broadening your search or clearing a filter — new colleagues join the network every week.
           </p>
           <button
             onClick={handleResetFilters}
@@ -605,28 +604,33 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
           {filteredAndSortedDoctors.map((doc) => {
             const isConnected = connectedDoctorIds.has(doc.id);
+            const role = roleFor(doc);
             return (
               <div
                 key={doc.id}
                 className="rounded-2xl bg-white dark:bg-[#18181c] border border-neutral-200 dark:border-neutral-800 overflow-hidden shadow-xs hover:shadow-md hover:border-neutral-300 dark:hover:border-neutral-700 transition-all flex flex-col justify-between group"
               >
                 <div>
-                  {/* Card Banner Header */}
-                  <div className="h-20 bg-gradient-to-r from-blue-600/15 via-indigo-600/15 to-purple-600/15 p-3 relative flex items-start justify-between">
+                  {/* Card Banner Header — role gradient identifies the profession */}
+                  <div
+                    className={`h-14 bg-gradient-to-r ${
+                      role?.gradient ?? 'from-blue-600/15 via-indigo-600/15 to-purple-600/15'
+                    } p-3 relative flex items-start justify-between opacity-90`}
+                  >
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/90 dark:bg-black/80 backdrop-blur-xs text-neutral-700 dark:text-neutral-300 shadow-2xs">
                       {doc.subspecialtyCategory || 'Eye Care Specialist'}
                     </span>
 
-                    {doc.distanceMiles !== undefined && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
-                        <MapPin className="h-2.5 w-2.5" />
-                        {doc.distanceMiles} mi away
+                    {doc.isNew && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 dark:bg-black/80 backdrop-blur-xs text-amber-600 dark:text-amber-400 shadow-2xs">
+                        <Award className="h-2.5 w-2.5" />
+                        New
                       </span>
                     )}
                   </div>
 
                   {/* Profile Info */}
-                  <div className="px-4 pb-3 -mt-9 relative">
+                  <div className="px-4 pb-3 -mt-8 relative">
                     <div className="flex items-end justify-between mb-2">
                       <div className="relative">
                         <img
@@ -639,13 +643,13 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                         </span>
                       </div>
 
-                      {doc.peerConcordance !== undefined && (
+                      {doc.connectionsCount > 0 && (
                         <div className="text-right">
                           <span className="text-[10px] text-neutral-400 font-medium block">
-                            Peer Concordance
+                            Connections
                           </span>
-                          <span className="text-xs font-black text-blue-600 dark:text-blue-400">
-                            {doc.peerConcordance}% High
+                          <span className="text-xs font-black text-neutral-900 dark:text-white">
+                            {doc.connectionsCount.toLocaleString()}
                           </span>
                         </div>
                       )}
@@ -695,8 +699,8 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     onClick={() => onViewDoctorProfile(doc.id)}
                     className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-[#202026] hover:bg-neutral-100 dark:hover:bg-[#26262e] text-neutral-900 dark:text-white text-xs font-bold border border-neutral-200 dark:border-neutral-700/80 transition-all flex items-center justify-center gap-1.5 shadow-2xs"
                   >
-                    <span>View CV</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-neutral-400" />
+                    <Eye className="h-3.5 w-3.5 text-neutral-400" />
+                    <span>View Profile</span>
                   </button>
 
                   <button
@@ -771,15 +775,15 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
 
                     <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
                       {doc.clinicName} • {doc.location}
-                      {doc.distanceMiles !== undefined && ` (${doc.distanceMiles} mi)`}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                  {doc.peerConcordance !== undefined && (
-                    <span className="text-xs font-bold text-neutral-600 dark:text-neutral-300 hidden md:inline mr-2">
-                      {doc.peerConcordance}% Concordance
+                  {doc.connectionsCount > 0 && (
+                    <span className="text-xs font-bold text-neutral-600 dark:text-neutral-300 hidden md:inline mr-2 flex items-center gap-1">
+                      <Users className="h-3 w-3 text-neutral-400" />
+                      {doc.connectionsCount.toLocaleString()}
                     </span>
                   )}
 
@@ -787,7 +791,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     onClick={() => onViewDoctorProfile(doc.id)}
                     className="py-1.5 px-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-bold transition-all"
                   >
-                    View CV
+                    View Profile
                   </button>
 
                   <button

@@ -100,7 +100,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     {
       id: 'profile' as const,
       label: 'My Profile',
-      subtext: 'Credentials & case CV',
+      subtext: 'Your posts, network & story',
       icon: User,
     },
     {

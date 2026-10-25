@@ -68,7 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
     groups: { title: 'Circles', subtitle: 'Specialty peer rounds & clinical groups' },
     doctors: { title: 'Directory', subtitle: 'Verified eye care professionals worldwide' },
     analytics: { title: 'Analytics', subtitle: 'Peer impressions, case citations & CE credits' },
-    profile: { title: 'My Profile', subtitle: 'Clinical CV, credentials & case publications' },
+    profile: { title: 'My Profile', subtitle: 'Your posts, network & professional story' },
     settings: { title: 'Settings', subtitle: 'Practice preferences, HIPAA rules & notifications' },
   };
 

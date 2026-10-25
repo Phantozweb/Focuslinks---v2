@@ -69,7 +69,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
 
   const intelligenceItems = [
     { id: 'analytics' as const, label: 'Analytics', subtext: 'Case impact & CE hours', icon: BarChart3, badge: 'Hub' },
-    { id: 'profile' as const, label: 'My Profile', subtext: 'Credentials & case CV', icon: User },
+    { id: 'profile' as const, label: 'My Profile', subtext: 'Your posts, network & story', icon: User },
     { id: 'settings' as const, label: 'Settings', subtext: 'HIPAA rules & preferences', icon: Settings },
   ];
 

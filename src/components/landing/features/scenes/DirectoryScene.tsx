@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
   Award,
+  Users,
 } from 'lucide-react';
 import {
   DemoWindow,
@@ -17,7 +18,6 @@ import {
   TapCursor,
   SceneToast,
   VerifiedShield,
-  DistanceChip,
   AdHook,
   KineticBeat,
   AdPunchline,
@@ -28,8 +28,8 @@ import { DoctorAvatar } from '../../../common/DoctorAvatar';
 /**
  * SPOT 01 — DIRECTORY (13.5s ad, see brag-output/brag-plan.md)
  * HOOK "The right specialist exists…" → real Peer Directory proof → punchline.
- * Real data: Dr. Amara Thorne (99% · Apex Ophthalmic Consultants, Boston)
- * and Dr. Maya Lin (93% · UW Medicine Eye Institute, Seattle).
+ * Real data: Dr. Amara Thorne (Apex Ophthalmic Consultants, Boston)
+ * and Dr. Maya Lin (UW Medicine Eye Institute, Seattle).
  * Authored once at 1280×720 — identical composition on every device.
  */
 export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
@@ -52,9 +52,6 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
   const flipP = easeOutCubic(phase(t, 6000, 6500));
   const pulse = t >= 5200 && t < 6000;
 
-  // concordance micro-bars fill as the cards land
-  const barA = easeOutCubic(phase(t, 3300, 4100));
-  const barB = easeOutCubic(phase(t, 3800, 4600));
   // hover-lift on Amara's card while the cursor approaches the Connect button
   const hoverA = easeOutCubic(phase(t, 5100, 5500)) * (1 - phase(t, 6600, 6900));
 
@@ -64,10 +61,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
       creds: 'OD, MS, FAAO',
       clinic: 'Apex Ophthalmic Consultants • Boston, MA',
       specialty: 'Glaucoma & Neuro',
-      concordance: '99% High',
-      barPct: 99,
-      bar: barA,
-      distance: '2,680 mi away',
+      connections: '1.2k',
       tech: 'Spectralis OCT-A · HFA3',
       avatar: 'https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=200&auto=format&fit=crop&q=80',
       isNew: false,
@@ -78,10 +72,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
       creds: 'OD, Resident Fellow 2026',
       clinic: 'UW Medicine Eye Institute • Seattle, WA',
       specialty: 'Glaucoma & Neuro',
-      concordance: '93% High',
-      barPct: 93,
-      bar: barB,
-      distance: '800 mi away',
+      connections: '318',
       tech: 'Neuro-Rehab · VN',
       avatar: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=200&auto=format&fit=crop&q=80',
       isNew: true,
@@ -124,7 +115,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[10px] font-bold text-neutral-200 shrink-0">
-                  <SlidersHorizontal className="h-3 w-3" /> Sort: Concordance
+                  <SlidersHorizontal className="h-3 w-3" /> Sort: Most Connected
                 </span>
                 {/* cinematic shine sweep */}
                 <div
@@ -225,30 +216,42 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                         {d.clinic}
                       </span>
                       <div className="flex items-center gap-1.5 mt-1">
-                        <DistanceChip miles={d.distance} />
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400">
+                          <Users className="h-2.5 w-2.5" /> {d.connections} connections
+                        </span>
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400">
                           {d.tech}
                         </span>
                       </div>
                     </div>
 
-                    <div className="shrink-0 w-[188px]">
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[9px] text-neutral-400 font-medium">Peer Concordance</span>
-                        <span className="text-[13px] font-black text-blue-600 dark:text-blue-400">{d.concordance}</span>
+                    <div className="shrink-0 w-[188px] flex flex-col items-end justify-center gap-2">
+                      {/* mutual connections — the social proof, replacing the old ranking bar */}
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex -space-x-1.5">
+                          <img
+                            src="https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=100&auto=format&fit=crop&q=80"
+                            alt="Mutual connection"
+                            className="h-5 w-5 rounded-full object-cover ring-2 ring-white dark:ring-[#18181c]"
+                          />
+                          <img
+                            src="https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=100&auto=format&fit=crop&q=80"
+                            alt="Mutual connection"
+                            className="h-5 w-5 rounded-full object-cover ring-2 ring-white dark:ring-[#18181c]"
+                          />
+                          <span className="h-5 w-5 rounded-full bg-neutral-200 dark:bg-neutral-700 ring-2 ring-white dark:ring-[#18181c] text-[8px] font-black flex items-center justify-center text-neutral-600 dark:text-neutral-200">
+                            +9
+                          </span>
+                        </div>
+                        <span className="text-[9px] text-neutral-400 font-medium">11 mutual connections</span>
                       </div>
-                      <div className="mt-1 h-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"
-                          style={{ width: `${d.bar * d.barPct}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-end gap-1.5 mt-1.5">
+
+                      <div className="flex items-center justify-end gap-1.5">
                         <span className="h-[30px] w-[30px] rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] flex items-center justify-center text-neutral-500">
                           <MessageSquare className="h-3.5 w-3.5" />
                         </span>
                         <span className="h-[30px] px-2 rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] text-neutral-900 dark:text-white text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap">
-                          View CV <ArrowUpRight className="h-3 w-3 text-neutral-400 shrink-0" />
+                          View Profile <ArrowUpRight className="h-3 w-3 text-neutral-400 shrink-0" />
                         </span>
                         {/* Amara's connect button flips to Connected */}
                         <span
@@ -280,14 +283,14 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                   </div>
                 ))}
 
-                {/* CV peek card — hints at the full profile behind the tap */}
+                {/* Profile peek card — hints at the full profile behind the tap */}
                 <div
                   className="rounded-xl border border-dashed border-neutral-300/80 dark:border-neutral-700 bg-white/60 dark:bg-[#141418]/60 px-3.5 h-[52px] flex items-center gap-3.5"
                   style={enterStyle(t, 7400, 8100)}
                 >
                   <SceneImg
                     src="https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=400&auto=format&fit=crop&q=80"
-                    alt="Profile CV preview"
+                    alt="Profile preview"
                     className="h-9 w-14 rounded-lg shrink-0"
                   />
                   <div className="min-w-0 flex-1">
@@ -295,7 +298,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                       Director of Glaucoma Services · Harvard Affiliate
                     </span>
                     <span className="block text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
-                      Clinical CV · licenses · endorsements · 32 published cases
+                      Full profile · posts · network · 32 published cases
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 shrink-0 flex items-center gap-0.5">
@@ -329,8 +332,8 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
               [0, 2500, 'The right specialist exists. Finding them is the hard part.'],
               [2500, 4600, 'Peer Directory — 1,284 verified professionals, on-call'],
               [4600, 6600, 'Type. Filter. Two perfect matches.'],
-              [6600, 9200, 'Real profiles — credentials, concordance, distance'],
-              [9200, 11300, 'One tap to connect. Open the CV. Done.'],
+              [6600, 9200, 'Real profiles — posts, peers, mutual connections'],
+              [9200, 11300, 'One tap to connect. Open the profile. Done.'],
               [11300, 13500, 'FocusLinks Directory — your network, worldwide.'],
             ]}
           />
@@ -349,7 +352,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
         t={tG}
         start={8600}
         end={PUNCH_AT - 200}
-        line="Verified. Ranked. One tap away."
+        line="Verified. Trusted. One tap away."
         accent="blue"
       />
       <AdPunchline
