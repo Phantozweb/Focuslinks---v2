@@ -18,6 +18,7 @@ import { MobileNavDrawer } from './components/layout/MobileNavDrawer';
 import { AuthGateModal } from './components/AuthGateModal';
 import { PopupLoginModal } from './components/auth/PopupLoginModal';
 import { ConsultsView } from './components/consults';
+import { CommunityView } from './components/community';
 import {
   CURRENT_USER,
   OTHER_DOCTORS,
@@ -29,7 +30,7 @@ import {
 import { MOCK_TOPICS, MOCK_QUESTIONS } from './data/mockQaData';
 import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, NotificationItem, QuestionTopic, ClinicalQuestion } from './types';
 
-export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings';
+export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
 
 export default function App() {
   const [isNewUserLanding, setIsNewUserLanding] = useState<boolean>(true);
@@ -850,6 +851,8 @@ export default function App() {
               }}
             />
           )}
+
+          {currentTab === 'community' && <CommunityView />}
         </main>
       </div>
 

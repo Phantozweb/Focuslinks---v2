@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
 
-export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings';
+export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
 
 interface MobileBottomNavProps {
   currentTab: ActiveTabType;

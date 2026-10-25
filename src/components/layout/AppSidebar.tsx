@@ -20,12 +20,13 @@ import {
   BarChart3,
   Settings,
   Shield,
-  HelpCircle
+  HelpCircle,
+  Globe2
 } from 'lucide-react';
 import { DoctorProfile } from '../../types';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 
-export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings';
+export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
 
 interface AppSidebarProps {
   currentTab: ActiveTabType;
@@ -224,6 +225,44 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </button>
               );
             })}
+          </nav>
+        </div>
+
+        {/* SECTION 1.5: FOCUSLINKS COMMUNITY — academy, library, webinars & labs */}
+        <div>
+          <span className="block px-3 text-[10px] font-bold uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-1">
+            FocusLinks Community
+          </span>
+          <nav className="space-y-0.5">
+            <button
+              onClick={() => onSelectTab('community')}
+              className={`w-full p-2 rounded-2xl flex items-center justify-between text-left transition-all cursor-pointer group ${
+                currentTab === 'community'
+                  ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 font-bold border border-violet-200/60 dark:border-violet-900/40 shadow-2xs'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100/70 dark:hover:bg-neutral-800/50'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`h-7.5 w-7.5 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    currentTab === 'community'
+                      ? 'bg-gradient-to-tr from-indigo-600 via-violet-600 to-fuchsia-500 text-white shadow-xs'
+                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 group-hover:text-neutral-900 dark:group-hover:text-white'
+                  }`}
+                >
+                  <Globe2 className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold leading-tight truncate">Community</p>
+                  <p className="text-[10px] text-neutral-400 font-normal leading-tight truncate">
+                    Academy, Library, Webinars & Labs
+                  </p>
+                </div>
+              </div>
+              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/50 dark:border-violet-900/40 shrink-0">
+                Hub
+              </span>
+            </button>
           </nav>
         </div>
 

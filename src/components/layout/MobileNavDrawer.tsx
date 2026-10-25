@@ -17,7 +17,8 @@ import {
   Sun,
   Moon,
   HelpCircle,
-  Stethoscope
+  Stethoscope,
+  Globe2
 } from 'lucide-react';
 import { DoctorProfile } from '../../types';
 import { ActiveTabType } from './AppSidebar';
@@ -65,6 +66,10 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
     { id: 'gallery' as const, label: 'Explore', subtext: 'Imaging & case vault', icon: Flame },
     { id: 'groups' as const, label: 'Circles', subtext: 'Specialty peer rounds', icon: Users },
     { id: 'doctors' as const, label: 'Directory', subtext: 'Verified peer network', icon: UserCheck },
+  ];
+
+  const communityItems = [
+    { id: 'community' as const, label: 'Community', subtext: 'Academy, Library, Webinars & Labs', icon: Globe2, badge: 'Hub' },
   ];
 
   const intelligenceItems = [
@@ -156,6 +161,39 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span className="text-xs font-semibold">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div>
+            <span className="block px-2 text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-1">
+              FocusLinks Community
+            </span>
+            <nav className="space-y-0.5">
+              {communityItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = currentTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSelect(item.id)}
+                    className={`w-full p-2 rounded-xl flex items-center justify-between text-left transition-all ${
+                      isActive
+                        ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 font-bold border border-violet-200 dark:border-violet-900/40'
+                        : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="text-xs font-semibold">{item.label}</span>
+                    </div>
+                    {item.badge && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-violet-100 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300">
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}

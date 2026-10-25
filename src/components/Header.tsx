@@ -20,7 +20,7 @@ import {
 import { DoctorProfile } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
 
-export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings';
+export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
 
 interface HeaderProps {
   currentTab: ActiveTabType;
@@ -70,6 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
     analytics: { title: 'Analytics', subtitle: 'Peer impressions, case citations & CE credits' },
     profile: { title: 'My Profile', subtitle: 'Your posts, network & professional story' },
     settings: { title: 'Settings', subtitle: 'Practice preferences, HIPAA rules & notifications' },
+    community: { title: 'Community', subtitle: 'Academy courses, Library, Webinars, Labs & Resources' },
   };
 
   const currentInfo = tabTitles[currentTab] || tabTitles.feed;
