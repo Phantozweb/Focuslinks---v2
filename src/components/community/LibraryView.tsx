@@ -10,7 +10,12 @@ import {
   FileText,
   Clock3,
   ListMusic,
-  Gauge
+  Gauge,
+  Mic,
+  X,
+  RotateCcw,
+  RotateCw,
+  Loader2
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import {
@@ -18,8 +23,11 @@ import {
   LIBRARY_NOTES,
   memberAvatar
 } from './communityData';
+import { PodcastView } from './PodcastView';
+import { usePodcastPlayer, type PodcastPlayer } from './usePodcastPlayer';
+import { artworkFor, epCode, fmtClock } from './focuscast';
 
-type LibraryMode = 'notes' | 'audiobooks';
+type LibraryMode = 'podcast' | 'notes' | 'audiobooks';
 
 const KIND_STYLES: Record<string, string> = {
   'Cheat Sheet': 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900/60',
@@ -34,10 +42,11 @@ const fmtDuration = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
 
 const LibraryView: React.FC = () => {
-  const [mode, setMode] = useState<LibraryMode>('notes');
+  const [mode, setMode] = useState<LibraryMode>('podcast');
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set(['ln-scleral', 'ln-myopia-ref']));
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [savedAudioIds, setSavedAudioIds] = useState<Set<string>>(new Set());
+  const player = usePodcastPlayer();
 
   const toggleSavedNote = (id: string) => {
     setSavedNoteIds((prev) => {
@@ -72,16 +81,30 @@ const LibraryView: React.FC = () => {
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black tracking-tight text-neutral-900 dark:text-white">
-              Notes to keep at hand, audiobooks for the commute
+              Listen and learn — Focus Cast, notes &amp; audiobooks
             </h2>
             <p className="mt-1.5 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 leading-relaxed">
-              Member-authored study notes, wall charts and clinical audio — curated from the community's most
-             -cited contributions and kept current by their original authors.
+              Focus Cast — the community's own podcast with 300 narrated episodes — alongside member-authored
+              study notes, wall charts and full audiobooks kept current by their original authors.
             </p>
           </div>
 
           {/* Mode switch */}
           <div className="flex items-center gap-1 p-1 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70">
+            <button
+              onClick={() => setMode('podcast')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                mode === 'podcast'
+                  ? 'bg-white dark:bg-[#14141e] text-neutral-900 dark:text-white shadow-sm'
+                  : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
+              }`}
+            >
+              <Mic className="h-3.5 w-3.5" />
+              Podcast
+              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-neutral-200/80 dark:bg-neutral-700/80 text-neutral-600 dark:text-neutral-300">
+                300
+              </span>
+            </button>
             <button
               onClick={() => setMode('notes')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -113,6 +136,9 @@ const LibraryView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ------------------------------ PODCAST ------------------------------ */}
+      {mode === 'podcast' && <PodcastView player={player} />}
 
       {/* ------------------------------- NOTES ------------------------------- */}
       {mode === 'notes' && (
@@ -355,6 +381,125 @@ const LibraryView: React.FC = () => {
           })}
         </div>
       )}
+
+      {/* Persistent Focus Cast mini player — stays up across library modes */}
+      {player.current && <PodcastMiniPlayer player={player} />}
+    </div>
+  );
+};
+
+/** Sticky player bar for the currently streaming Focus Cast episode. */
+const PodcastMiniPlayer: React.FC<{ player: PodcastPlayer }> = ({ player }) => {
+  const ep = player.current!;
+  const art = artworkFor(ep.seriesNo);
+  const Icon = art.icon;
+  const duration = player.duration || 0;
+
+  return (
+    <div className="sticky bottom-4 z-30 pt-2">
+      <div className="rounded-3xl border border-neutral-200/70 dark:border-neutral-800 bg-white/95 dark:bg-[#14141e]/95 backdrop-blur-xl shadow-xl shadow-neutral-900/10 dark:shadow-black/50 p-3 space-y-2.5">
+        <div className="flex items-center gap-3">
+          {/* Artwork */}
+          <div className={`relative h-11 w-11 shrink-0 rounded-2xl bg-gradient-to-br ${art.gradient} text-white flex items-center justify-center shadow-md overflow-hidden`}>
+            <Icon className="h-5 w-5 relative" />
+            {player.playing && (
+              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-end gap-0.5 h-1.5" aria-hidden="true">
+                <span className="w-0.5 bg-white/90 rounded-full animate-eq-1" />
+                <span className="w-0.5 bg-white/90 rounded-full animate-eq-2" />
+                <span className="w-0.5 bg-white/90 rounded-full animate-eq-3" />
+                <span className="w-0.5 bg-white/90 rounded-full animate-eq-2" />
+              </span>
+            )}
+          </div>
+
+          {/* Now playing */}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-black text-neutral-900 dark:text-white truncate leading-tight">
+              {ep.title}
+            </p>
+            <p className="text-[9px] font-mono font-bold text-neutral-400 truncate leading-tight mt-0.5">
+              Focus Cast · {epCode(ep)} · {ep.series}
+            </p>
+          </div>
+
+          {/* Transport */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => player.skip(-15)}
+              className="h-8 w-8 rounded-xl flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              title="Back 15 seconds"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => (player.playing ? player.pause() : player.resume())}
+              className="h-10 w-10 rounded-full bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 text-white flex items-center justify-center shadow-md cursor-pointer active:scale-95 transition-transform"
+              title={player.playing ? 'Pause' : 'Play'}
+            >
+              {player.loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : player.playing ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 fill-current ml-0.5" />
+              )}
+            </button>
+            <button
+              onClick={() => player.skip(15)}
+              className="h-8 w-8 rounded-xl flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              title="Forward 15 seconds"
+            >
+              <RotateCw className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Speed + close */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={player.cycleRate}
+              className="flex items-center gap-1 px-2 h-7 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-[9px] font-black text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer"
+              title="Playback speed"
+            >
+              <Gauge className="h-3 w-3" />
+              {player.rate}×
+            </button>
+            <button
+              onClick={player.stop}
+              className="h-7 w-7 rounded-lg flex items-center justify-center text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              title="Stop and close player"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Seek bar */}
+        <div className="flex items-center gap-2.5">
+          <span className="text-[9px] font-mono font-bold text-neutral-400 shrink-0 w-9 text-right">
+            {fmtClock(player.time)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 1}
+            step={1}
+            value={Math.min(player.time, duration || 1)}
+            disabled={!duration}
+            onChange={(e) => player.seek(Number(e.target.value))}
+            className="flex-1 min-w-0 h-1 cursor-pointer accent-violet-600 disabled:cursor-default disabled:opacity-40"
+            aria-label="Seek position"
+          />
+          <span className="text-[9px] font-mono font-bold text-neutral-400 shrink-0 w-9">
+            {duration ? fmtClock(duration) : '--:--'}
+          </span>
+        </div>
+
+        {player.failed && (
+          <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+            Stream unavailable — check your connection, then pick the episode again.
+          </p>
+        )}
+      </div>
     </div>
   );
 };

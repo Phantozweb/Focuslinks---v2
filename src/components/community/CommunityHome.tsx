@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   GraduationCap,
   BookOpen,
@@ -11,7 +11,8 @@ import {
   Headphones,
   FileText,
   Sparkles,
-  Globe2
+  Globe2,
+  Mic
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import { ECOSYSTEM_STATS } from '../../data/ecosystem';
@@ -25,6 +26,7 @@ import {
   memberAvatar,
   type CommunitySection
 } from './communityData';
+import { artworkFor, epCode, getCatalog, type FocusCastEpisode } from './focuscast';
 
 interface CommunityHomeProps {
   onNavigate: (section: CommunitySection) => void;
@@ -49,10 +51,10 @@ const SECTION_TILES: {
   {
     id: 'library',
     label: 'Library',
-    blurb: 'Study notes, wall charts and full audiobooks narrated by members.',
+    blurb: 'The Focus Cast podcast, study notes, wall charts and member audiobooks.',
     icon: BookOpen,
     gradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
-    count: `${LIBRARY_NOTES.length + LIBRARY_AUDIOBOOKS.length} items`
+    count: '300+ items'
   },
   {
     id: 'webinars',
@@ -85,6 +87,14 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
   const inProgress = ACADEMY_COURSES.filter((c) => (c.myProgress ?? 0) > 0);
   const freshNotes = LIBRARY_NOTES.slice(0, 2);
   const freshAudio = LIBRARY_AUDIOBOOKS.slice(0, 1);
+  const [latestEpisode, setLatestEpisode] = useState<FocusCastEpisode | null>(null);
+
+  /* Real Focus Cast catalog — surface the opening episode as the latest listen */
+  useEffect(() => {
+    getCatalog()
+      .then((cat) => setLatestEpisode(cat.episodes[0] ?? null))
+      .catch(() => undefined);
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -332,6 +342,26 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
                 </div>
               </button>
             ))}
+            {latestEpisode && (
+              <button
+                onClick={() => onNavigate('library')}
+                className="w-full text-left rounded-2xl bg-neutral-50 dark:bg-[#0c0c11] border border-neutral-200/60 dark:border-neutral-800 p-3.5 hover:border-violet-300 dark:hover:border-violet-800 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-start gap-3">
+                  <div className={`h-9 w-9 shrink-0 rounded-xl bg-gradient-to-tr ${artworkFor(latestEpisode.seriesNo).gradient} text-white flex items-center justify-center`}>
+                    <Mic className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-neutral-900 dark:text-white leading-snug group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">
+                      {latestEpisode.title}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-neutral-400">
+                      Focus Cast · {epCode(latestEpisode)} · {Math.round(latestEpisode.durationMin)}m · 300 episodes live
+                    </p>
+                  </div>
+                </div>
+              </button>
+            )}
             <p className="flex items-center gap-1.5 text-[10px] font-semibold text-neutral-400 px-1 pt-0.5">
               <Sparkles className="h-3 w-3 text-violet-400" />
               Saved items sync to My Shelf across devices

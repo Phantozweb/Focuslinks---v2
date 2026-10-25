@@ -900,7 +900,7 @@ export const COMMUNITY_RESOURCES: CommunityResource[] = [
 
 export const COMMUNITY_STATS = [
   { value: '8', label: 'Academy courses' },
-  { value: '14', label: 'Library notes & audiobooks' },
+  { value: '300', label: 'Focus Cast episodes' },
   { value: '26k+', label: 'Webinar attendees' },
   { value: '200+', label: 'Labs beta participants' }
 ];
