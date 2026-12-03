@@ -9,6 +9,7 @@
  */
 import {
   DB_RAW_BASE,
+  DB_RAW_LEGACY_BASE,
   DB_MIRROR_BASE,
   DB_MANIFEST_TIMEOUT_MS,
   DB_CACHE_PREFIX,
@@ -31,7 +32,10 @@ async function fetchFrom(url: string, timeoutMs?: number): Promise<unknown> {
   const controller = timeoutMs ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    const res = await fetch(url, {
+      signal: controller?.signal,
+      cache: 'no-cache', // never serve the browser's own stale copy
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -39,12 +43,22 @@ async function fetchFrom(url: string, timeoutMs?: number): Promise<unknown> {
   }
 }
 
-/** Manifest: remote first (freshness) with bundled-mirror fallback. */
-export function getManifest(): Promise<{ manifest: DbManifest; source: DbSource }> {
+/**
+ * Manifest: remote first (freshness) with bundled-mirror fallback.
+ * `fresh: true` bypasses the per-session memo — used by the auth retry path
+ * when a just-ingested user isn't found yet (the write bridge may have
+ * committed seconds ago).
+ */
+export function getManifest(options: { fresh?: boolean } = {}): Promise<{ manifest: DbManifest; source: DbSource }> {
+  if (options.fresh) manifestPromise = null;
   if (!manifestPromise) {
     manifestPromise = (async () => {
       try {
-        const manifest = (await fetchFrom(`${DB_RAW_BASE}db.manifest.json`, DB_MANIFEST_TIMEOUT_MS)) as DbManifest;
+        // Per-load URL bust: the raw CDN keys on the full URL, so a fresh
+        // query param guarantees the newest manifest (and with it the newest
+        // collection versions) instead of a up-to-5-minute-old copy.
+        const bust = `?load=${Date.now()}`;
+        const manifest = (await fetchFrom(`${DB_RAW_BASE}db.manifest.json${bust}`, DB_MANIFEST_TIMEOUT_MS)) as DbManifest;
         if (!manifest || !manifest.version || !manifest.collections) throw new Error('malformed remote manifest');
         return { manifest, source: 'remote' as DbSource };
       } catch {
@@ -92,11 +106,15 @@ export async function getCollection<T = unknown>(relPath: string): Promise<T> {
     const cached = readCache<T>(relPath);
     if (cached && cached.v === manifest.version) return cached.data;
 
-    const bases = source === 'remote' ? [DB_RAW_BASE, DB_MIRROR_BASE] : [DB_MIRROR_BASE];
+    // Cache-bust by manifest version: raw.githubusercontent sits behind a CDN
+    // with a ~5-minute TTL — a just-ingested collection must not be served
+    // stale for minutes. A new version produces a new URL, hence new content.
+    const bust = `?v=${encodeURIComponent(manifest.version)}`;
+    const bases = source === 'remote' ? [DB_RAW_BASE, DB_RAW_LEGACY_BASE, DB_MIRROR_BASE] : [DB_MIRROR_BASE];
     let lastError: unknown = null;
     for (const base of bases) {
       try {
-        const data = (await fetchFrom(`${base}${relPath}`)) as T;
+        const data = (await fetchFrom(`${base}${relPath}${bust}`)) as T;
         writeCache(relPath, manifest.version, data);
         return data;
       } catch (e) {

@@ -17,3 +17,4 @@ export {
   exportPendingRegistration,
 } from './pending';
 export type { PendingRegistrationRecord } from './pending';
+export { isValidEmail, emailDomain, isDisposableDomain, isDisposableEmail } from './tempmail';

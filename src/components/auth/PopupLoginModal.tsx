@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldCheck,
   Mail,
@@ -83,6 +84,16 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, submitting, onClose]);
 
+  // Lock the page scroll while the dialog is open (restores on unmount/close)
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [isOpen]);
+
   const canSubmit = useMemo(
     () => email.trim().length > 0 && password.length > 0 && !submitting && backoffSeconds === 0 && authStatus !== 'loading',
     [email, password, submitting, backoffSeconds, authStatus],
@@ -112,7 +123,11 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
+  // Rendered through a portal and anchored to the viewport: a plain `fixed`
+  // card inside the page tree drifts to the end of the document whenever an
+  // ancestor establishes a containing block — the modal must overlay the
+  // screen the user is looking at, not the bottom of the page.
+  return createPortal(
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
@@ -121,17 +136,21 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         onClick={() => {
           if (!submitting) onClose();
         }}
-        className="fixed inset-0 bg-neutral-950/70 dark:bg-black/80 backdrop-blur-md transition-opacity"
-      />
-
-      {/* Main Modal Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="relative w-full max-w-lg bg-white dark:bg-[#111117] rounded-3xl shadow-2xl border border-neutral-200/90 dark:border-neutral-800 overflow-hidden z-10 text-left my-8"
+        className="fixed inset-0 z-[100] overflow-y-auto bg-neutral-950/70 dark:bg-black/80 backdrop-blur-md"
       >
+        {/* Main Modal Card — centered against the viewport */}
+        <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 15 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 15 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sign in to FocusLinks"
+            className="relative w-full max-w-lg bg-white dark:bg-[#111117] rounded-3xl shadow-2xl border border-neutral-200/90 dark:border-neutral-800 overflow-hidden text-left"
+          >
         {/* Top Decorative Ambient Glow */}
         <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-blue-500/10 via-indigo-500/10 to-transparent rounded-full blur-2xl pointer-events-none" />
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500" />
@@ -315,7 +334,10 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
           <KeyRound className="h-3.5 w-3.5 text-blue-400" />
           sha256-email lookup — addresses never stored
         </div>
+          </motion.div>
+        </div>
       </motion.div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 };

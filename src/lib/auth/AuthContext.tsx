@@ -21,6 +21,8 @@ import {
   getCollection,
   getUserBySha,
   getUsersIndex,
+  getManifest,
+  clearDbCache,
   type UserRecord,
 } from '../db/client';
 import { emailSha } from './keys';
@@ -95,7 +97,7 @@ export interface AuthContextValue {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MEMBERSHIP_ID_PATTERN = /^FL-\d{4}-OD$/;
+const MEMBERSHIP_ID_PATTERN = /^FL-\d{4,5}-OD$/;
 const MEMBERSHIP_ID_GENERATION_ATTEMPTS = 64;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -183,6 +185,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         'network',
         'Could not reach the credential database. Check your connection and try again.',
       );
+    }
+
+    if (!record) {
+      // The write bridge may have committed this credential seconds ago — the
+      // CDN can still serve a pre-ingest index for a few minutes. Drop every
+      // DB cache (memory + localStorage) and re-read the manifest fresh once
+      // before giving up, so cross-device sign-in works right after merge.
+      clearDbCache();
+      try {
+        await getManifest({ fresh: true });
+        record = await getUserBySha(sha);
+      } catch {
+        /* fall through with the original miss */
+      }
     }
 
     if (!record) {

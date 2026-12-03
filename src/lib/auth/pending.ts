@@ -1,16 +1,21 @@
 /**
  * Pending registrations (`focuslinks-pending-registrations-v1`).
  *
- * The app is static — it cannot write to the FocusLinks-DBv2 GitHub repo.
- * A signup therefore creates a LOCAL pending record (session works
- * immediately, `pending: true`) and can be exported as a JSON envelope that
- * the DB repo's maintainer tool consumes:
+ * A signup creates a LOCAL pending record (session works immediately,
+ * `pending: true`) and lands in the FocusLinks-DBv2 `users/` collection via
+ * one of two paths:
  *
- *   node tools/merge-registration.js focuslinks-registration-<id>.json
+ *   1. Write bridge (default when VITE_DB_WRITE_TOKEN is configured):
+ *      src/lib/db/writeBridge.ts POSTs a privacy-preserving envelope (domain
+ *      + sha256 key + bcrypt hash — never the raw email or password) to the
+ *      DB repo's `repository_dispatch` API; the "Ingest registration"
+ *      Action validates and commits it.
+ *   2. Manual fallback: export the JSON envelope and merge it with the DB
+ *      repo's `tools/merge-registration.js`.
  *
  * Envelope shape: `{ "registration": { id, email, password, displayName, … } }`
- * — the tool re-hashes the password server-side with bcrypt cost 12 and
- * appends the user to `users/` + `users/index.json`.
+ * — kept compatible with tools/merge-registration.js (which re-hashes the
+ * password server-side). The dispatch envelope strips `email`/`password`.
  */
 
 import type { UserCredential } from '../db/client';

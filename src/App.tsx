@@ -15,7 +15,7 @@ import { LandingPage } from './components/landing';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
 import { MobileNavDrawer } from './components/layout/MobileNavDrawer';
-import { AuthGateModal } from './components/AuthGateModal';
+import { OnboardingPage } from './components/onboarding/OnboardingPage';
 import { PopupLoginModal } from './components/auth/PopupLoginModal';
 import { ConsultsView } from './components/consults';
 import { CommunityView } from './components/community';
@@ -43,7 +43,7 @@ export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 
 
 export default function App() {
   const [isNewUserLanding, setIsNewUserLanding] = useState<boolean>(true);
-  const [isAuthGateOpen, setIsAuthGateOpen] = useState<boolean>(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
   const [isPopupLoginOpen, setIsPopupLoginOpen] = useState<boolean>(false);
   const [pendingTab, setPendingTab] = useState<ActiveTabType | null>(null);
 
@@ -429,7 +429,9 @@ export default function App() {
   const unreadNotificationsCount = notifications.filter((n) => n.unread).length;
 
   const handleGetFreeId = () => {
-    setIsAuthGateOpen(true);
+    // Account creation lives on its own immersive page, not a popup.
+    setIsPopupLoginOpen(false);
+    setIsOnboardingOpen(true);
   };
 
   // Single identity convergence point. AuthContext has already stored the
@@ -437,7 +439,7 @@ export default function App() {
   const handleLoginSuccess = (sessionUser: AuthSessionUser) => {
     setIsNewUserLanding(false);
     setIsPopupLoginOpen(false);
-    setIsAuthGateOpen(false);
+    setIsOnboardingOpen(false);
     if (pendingTab) {
       setCurrentTab(pendingTab);
       setPendingTab(null);
@@ -666,6 +668,18 @@ export default function App() {
     );
   };
 
+  // Dedicated account-creation journey — a full page, not a popup.
+  if (isOnboardingOpen) {
+    return (
+      <OnboardingPage
+        onClose={() => setIsOnboardingOpen(false)}
+        onSuccess={handleLoginSuccess}
+        darkMode={darkMode}
+        onToggleDarkMode={toggleDarkMode}
+      />
+    );
+  }
+
   if (isNewUserLanding) {
     return (
       <>
@@ -697,13 +711,6 @@ export default function App() {
             setIsPopupLoginOpen(false);
             handleGetFreeId();
           }}
-        />
-
-        {/* Free verified ID registration — real credential creation */}
-        <AuthGateModal
-          isOpen={isAuthGateOpen}
-          onClose={() => setIsAuthGateOpen(false)}
-          onSuccess={handleLoginSuccess}
         />
       </>
     );

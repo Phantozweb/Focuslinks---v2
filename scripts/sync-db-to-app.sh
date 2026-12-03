@@ -33,4 +33,22 @@ rsync -a --delete \
 mkdir -p "${APP_ROOT}/public/data"
 cp "${DEST}/community/podcasts.json" "${APP_ROOT}/public/data/focuscast-catalog.json"
 
+# anti-tempmail blocklist — canonical copy lives in the DB taxonomy; the app
+# bundles it for the instant signup pre-check (src/lib/auth/tempmail.ts)
+python3 - "$DEST/taxonomy/disposable-email-domains.json" "${APP_ROOT}/src/lib/auth/disposable-domains.json" <<'PYEOF'
+import json, sys
+src, dst = sys.argv[1], sys.argv[2]
+t = json.load(open(src))
+out = {
+    "schema": "focuslinks.disposable-domains/1",
+    "syncedFrom": "FocusLinks-DBv2/taxonomy/disposable-email-domains.json",
+    "updated": t.get("updated"),
+    "domains": t["domains"],
+    "patterns": t["patterns"],
+}
+with open(dst, "w") as f:
+    json.dump(out, f, indent=2)
+    f.write("\n")
+PYEOF
+
 echo "synced FocusLinks-DBv2 ($(cat "${DEST}/db.manifest.json" | grep -o '"version": "[^"]*"' | head -1)) -> public/db"
