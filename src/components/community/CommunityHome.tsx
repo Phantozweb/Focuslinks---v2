@@ -217,7 +217,7 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
                   </span>
                   <span className="text-[10px] font-black uppercase tracking-wider text-rose-500">
-                    Live webinar
+                    Upcoming webinar
                   </span>
                   <span className="text-[10px] font-semibold text-neutral-400 flex items-center gap-1">
                     <CalendarDays className="h-3 w-3" />

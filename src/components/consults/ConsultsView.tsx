@@ -240,7 +240,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
           <div className="max-w-2xl space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-bold tracking-wide">
               <Stethoscope className="h-3.5 w-3.5" />
-              <span>Clinical Consults • The Peer Brain Trust</span>
+              <span>Clinical Consults • Peer Case Network</span>
             </div>
             
             <h1 className="text-display-md font-black tracking-tight">

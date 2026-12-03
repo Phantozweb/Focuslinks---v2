@@ -15,7 +15,6 @@ import {
   ChevronUp,
   ChevronDown,
   HelpCircle,
-  CheckCircle2,
   ShieldCheck,
   Stethoscope,
   Maximize2,
@@ -83,11 +82,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   // Modals & Interactivity
   const [selectedPostModal, setSelectedPostModal] = useState<ExplorePost | null>(null);
   const [postLikesMap, setPostLikesMap] = useState<{ [id: string]: boolean }>({});
-  
-  // Spot Dx Challenge State
-  const [revealedMystery, setRevealedMystery] = useState(false);
-  const [mysteryUserVote, setMysteryUserVote] = useState<string | null>(null);
-  
+
   // Clinical Vault Saved IDs
   const [savedVaultIds, setSavedVaultIds] = useState<{ [id: string]: boolean }>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -624,81 +619,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
 
       {/* ============================================================== */}
-      {/* 3. INTERACTIVE SPOT THE DX CHALLENGE                           */}
-      {/* ============================================================== */}
-      <section className="rounded-3xl border border-neutral-200/90 dark:border-neutral-800 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/70 dark:from-[#15151c] dark:via-[#161619] dark:to-[#121217] p-4 sm:p-6 shadow-xs mt-6">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="h-8 w-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-sm">
-            Dx
-          </div>
-          <div>
-            <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white">
-              Daily Diagnostic Challenge: Spot the Pathology
-            </h3>
-            <p className="text-[11px] text-neutral-500">
-              Test your clinical acumen against the eye care community's concordance
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-4 relative aspect-4/3 rounded-2xl overflow-hidden bg-black">
-            <img
-              src="https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=800&auto=format&fit=crop&q=80"
-              alt="Challenge Case"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-white text-[9px] font-bold">
-              Pentacam Topo Quad-Map
-            </div>
-          </div>
-
-          <div className="md:col-span-8 space-y-3">
-            <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 leading-relaxed">
-              17yo male, uncorrected visual acuity drop OD 20/20 to 20/40 over 6 months with scissors reflex on retinoscopy. K-max 49.2D. Primary diagnosis?
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'kc', label: 'Early Progressive Keratoconus', correct: true },
-                { id: 'pmd', label: 'Pellucid Marginal Degeneration', correct: false },
-                { id: 'warpage', label: 'Contact Lens Corneal Warpage', correct: false },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => {
-                    setMysteryUserVote(opt.id);
-                    setRevealedMystery(true);
-                  }}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left cursor-pointer ${
-                    mysteryUserVote === opt.id
-                      ? opt.correct
-                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                        : 'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
-                      : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#1a1a1e] hover:border-blue-400 text-neutral-800 dark:text-neutral-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>{opt.label}</span>
-                    {revealedMystery && opt.correct && (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                    )}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {revealedMystery && (
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium pt-1">
-                ✓ 92% of Cornea & Scleral Circle clinicians concord with Progressive Keratoconus. Recommend baseline corneal cross-linking (CXL) consultation.
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* ============================================================== */}
-      {/* 4. UNIFIED POST INSPECTION MODAL                                */}
+      {/* 3. UNIFIED POST INSPECTION MODAL                                */}
       {/* ============================================================== */}
       <AnimatePresence>
         {selectedPostModal && (

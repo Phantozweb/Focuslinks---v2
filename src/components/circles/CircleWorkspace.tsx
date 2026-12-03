@@ -383,10 +383,12 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                   <h2 className="text-lg sm:text-xl font-extrabold tracking-tight drop-shadow-md">
                     {circle.name}
                   </h2>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-neutral-900/80 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    {circle.activeOnline || 48} Online
-                  </span>
+                  {circle.activeOnline ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-neutral-900/80 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      {circle.activeOnline} Online
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-xs text-neutral-300 line-clamp-1 max-w-2xl">
                   {circle.description}
@@ -1075,9 +1077,11 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                   <Users className="h-3.5 w-3.5 text-blue-500" />
                   <span>Members</span>
                 </span>
-                <span className="text-[10px] font-bold text-emerald-500">
-                  {circle.activeOnline || 24} Online
-                </span>
+                {circle.activeOnline ? (
+                  <span className="text-[10px] font-bold text-emerald-500">
+                    {circle.activeOnline} Online
+                  </span>
+                ) : null}
               </div>
 
               {/* Online Doctors List */}
@@ -1116,7 +1120,7 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
 
                 {/* Offline Section */}
                 <span className="px-2 text-[10px] font-bold text-neutral-400 uppercase tracking-wider block pt-2">
-                  Offline Members ({(circle.membersCount - (circle.activeOnline || 24)).toLocaleString()})
+                  Offline Members ({(circle.membersCount - (circle.activeOnline ?? 0)).toLocaleString()})
                 </span>
 
                 <div className="space-y-1">

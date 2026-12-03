@@ -15,8 +15,8 @@ interface DoctorAvatarProps {
   profession?: EcosystemRoleId;
 }
 
-// Fallback high-reliability physician avatar URLs
-const FALLBACK_AVATAR = 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80';
+// No external fallback image: members without an avatar render their
+// initials on the role/default gradient (see gradientClasses below).
 
 export const DoctorAvatar: React.FC<DoctorAvatarProps> = ({
   src,
@@ -29,7 +29,6 @@ export const DoctorAvatar: React.FC<DoctorAvatarProps> = ({
   profession,
 }) => {
   const [hasError, setHasError] = useState(false);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
 
   const displayName = name || alt || 'Doctor';
 
@@ -70,7 +69,7 @@ export const DoctorAvatar: React.FC<DoctorAvatarProps> = ({
     lg: 'h-6 w-6 p-1 bottom-1 right-1',
   };
 
-  const currentSrc = !hasError && src ? src : !fallbackFailed ? FALLBACK_AVATAR : null;
+  const currentSrc = !hasError && src ? src : null;
 
   return (
     <div className={`relative inline-block shrink-0 ${finalClassName}`}>
@@ -78,13 +77,7 @@ export const DoctorAvatar: React.FC<DoctorAvatarProps> = ({
         <img
           src={currentSrc}
           alt={displayName}
-          onError={() => {
-            if (!hasError) {
-              setHasError(true);
-            } else {
-              setFallbackFailed(true);
-            }
-          }}
+          onError={() => setHasError(true)}
           className="w-full h-full rounded-full object-cover object-center shadow-xs"
         />
       ) : (

@@ -35,8 +35,8 @@ import {
 
 /* ------------------------------------------------------------------
    Shared icon resolver for consult topic hubs + hub categories.
-   Maps the string `iconName` stored in data files (src/data/mockQaData.ts)
-   to the matching lucide component. Unknown names fall back to Tag.
+   Maps the string `iconName` stored on topic/hub records to the
+   matching lucide component. Unknown names fall back to Tag.
    ------------------------------------------------------------------ */
 
 const HUB_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {

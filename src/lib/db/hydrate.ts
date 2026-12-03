@@ -7,6 +7,7 @@
  */
 import { getCollection } from './client';
 import { resolveMedia } from './client';
+import { profileCollectionPath, type ProfileRecord } from './profiles';
 import type { DoctorProfile } from '../../types';
 
 export interface DirectoryMembers {
@@ -61,6 +62,22 @@ export async function getMemberById(id: string): Promise<DoctorProfile | undefin
 }
 
 export { resolveMedia };
+
+/* ----------------------------- profile records ----------------------------- */
+
+/**
+ * Fetch one member's writable profile record
+ * (`profiles/prof_<sha8>.json`, see profiles.ts). Returns null on ANY
+ * failure — the record does not exist until the member's first edit
+ * commits, so a missing file is an expected outcome, not an error.
+ */
+export async function fetchProfileRecord(id: string): Promise<Partial<ProfileRecord> | null> {
+  try {
+    return await getCollection<Partial<ProfileRecord>>(await profileCollectionPath(id));
+  } catch {
+    return null;
+  }
+}
 
 /* ------------------------- transient profile helper ------------------------- */
 

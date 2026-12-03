@@ -293,23 +293,6 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
             )}
           </button>
 
-          {/* Demo seed credentials hint */}
-          <div className="flex items-start gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#14141d] px-3.5 py-3 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-            <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-400" />
-            <p>
-              <span className="font-bold text-neutral-700 dark:text-neutral-300">Demo access:</span>{' '}
-              any seeded member email works — e.g.{' '}
-              <code className="px-1 py-0.5 rounded bg-neutral-200/70 dark:bg-neutral-800 font-mono text-[10px]">
-                doc-sirenjeev@focuslinks.dev
-              </code>{' '}
-              /{' '}
-              <code className="px-1 py-0.5 rounded bg-neutral-200/70 dark:bg-neutral-800 font-mono text-[10px]">
-                FocusLinks#2026
-              </code>
-              . Rotate seed credentials before real launch.
-            </p>
-          </div>
-
           {/* Register switch */}
           {onSwitchToRegister && (
             <p className="text-center text-xs text-neutral-500 dark:text-neutral-400 pt-1">

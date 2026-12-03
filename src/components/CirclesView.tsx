@@ -246,7 +246,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
       channelId: activeCircle.channels?.[0]?.id,
       author: currentUser,
       timestamp: 'Just now',
-      text: '📊 Live Community Clinical Decision Poll:',
+      text: '📊 Community Clinical Decision Poll:',
       poll: {
         id: `poll-${Date.now()}`,
         question: pollQuestion.trim(),

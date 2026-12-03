@@ -21,12 +21,21 @@ import {
   Settings,
   Shield,
   HelpCircle,
-  Globe2
+  Globe2,
+  type LucideIcon
 } from 'lucide-react';
 import { DoctorProfile } from '../../types';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 
 export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
+
+interface SidebarNavItem {
+  id: ActiveTabType;
+  label: string;
+  subtext: string;
+  icon: LucideIcon;
+  badge?: string;
+}
 
 interface AppSidebarProps {
   currentTab: ActiveTabType;
@@ -54,20 +63,18 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onOpenNotifications,
 }) => {
   // Main Clinical Workspace Items
-  const workspaceItems = [
+  const workspaceItems: SidebarNavItem[] = [
     {
       id: 'feed' as const,
       label: 'Feed',
       subtext: 'Cases, polls & pearls',
       icon: Compass,
-      badge: 'Live',
     },
     {
       id: 'consults' as const,
       label: 'Consults',
       subtext: 'Peer inquiries & topics',
       icon: Stethoscope,
-      badge: 'Brain Trust',
     },
     {
       id: 'gallery' as const,
@@ -90,13 +97,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   ];
 
   // Professional Intelligence & Management Items
-  const intelligenceItems = [
+  const intelligenceItems: SidebarNavItem[] = [
     {
       id: 'analytics' as const,
       label: 'Analytics',
       subtext: 'Case impact & CE credits',
       icon: BarChart3,
-      badge: 'Hub',
     },
     {
       id: 'profile' as const,
@@ -378,7 +384,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           <div className="p-2.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                Demo Session
+                Guest Session
               </span>
               <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
             </div>
@@ -387,7 +393,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               className="w-full py-1.5 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
             >
               <KeyRound className="h-3 w-3" />
-              <span>Activate Demo Doctor</span>
+              <span>Sign In</span>
             </button>
           </div>
         )}

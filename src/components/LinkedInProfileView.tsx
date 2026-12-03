@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -21,11 +21,13 @@ import {
   Edit3,
   Send,
   Sliders,
+  Trash2,
   Check
 } from 'lucide-react';
 import { DoctorProfile, SpecialtyEndorsement, ClinicalPost } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
 import { ROLE_MAP, type EcosystemRole } from '../data/ecosystem';
+import { useUserAnalytics } from '../lib/analytics/useUserAnalytics';
 
 /** Small ecosystem role chip (e.g. "Ophthalmologist", "Optometrist") colored per role. */
 const RoleBadge: React.FC<{ role: EcosystemRole }> = ({ role }) => {
@@ -70,13 +72,6 @@ const POST_CATEGORY_LABELS: Record<string, string> = {
   'media': 'Media',
 };
 
-/** Stable string hash — seeds deterministic network derivation from the roster. */
-const hashOf = (s: string): number => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
-};
-
 /** First name for friendly copy — skips professional titles ("Dr. Amara Thorne" → "Amara"). */
 const firstNameOf = (name: string): string => {
   const parts = name.split(' ').filter(Boolean);
@@ -97,6 +92,7 @@ interface LinkedInProfileViewProps {
   onEditProfile: () => void;
   onToggleEndorse: (specialtyId: string) => void;
   onSelectPost?: (post: ClinicalPost) => void;
+  onDeletePost?: (postId: string) => void;
   posts: ClinicalPost[];
   onOpenNewPost?: () => void;
   onSwitchDoctor?: (doctorId: string) => void;
@@ -110,9 +106,9 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   onEditProfile,
   onToggleEndorse,
   posts,
+  onDeletePost,
   onOpenNewPost,
   onSwitchDoctor,
-  allDoctors = [],
   onBackToDirectory,
 }) => {
   // Social-first tab order: what this member shares comes before where they trained.
@@ -139,6 +135,11 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
     setConsultNote(`Hello ${greetingNameOf(profile.name)}, I would like to refer a 38yo patient with severe pellucid marginal degeneration for custom scleral fitting...`);
   }, [profile.id, profile.name, profile.connectionsCount]);
 
+  // Real per-user analytics (FocusLinks-DBv2) — fetched only for the signed-in member.
+  const { record: analyticsRecord, loading: analyticsLoading } = useUserAnalytics(
+    isCurrentUser ? profile.id : null
+  );
+
   const handleToggleConnect = () => {
     if (isConnected) {
       setIsConnected(false);
@@ -164,31 +165,12 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   const professionRole = profile.profession ? ROLE_MAP[profile.profession] : undefined;
 
   /* ------------------------------------------------------------------
-     Network — mutual connections & followers, derived deterministically
-     from the real member roster (no invented people, stable per member).
+     Network — real data only. Connection records are not wired yet, so
+     these stay empty and the Mutual Connections card below stays hidden
+     (gated on mutualCount > 0) until real connection data exists.
      ------------------------------------------------------------------ */
-  const roster = useMemo(
-    () => allDoctors.filter((d) => d.id !== profile.id && d.verified),
-    [allDoctors, profile.id]
-  );
-
-  const mutualConnections = useMemo(() => {
-    if (roster.length === 0) return [];
-    const seed = hashOf(profile.id + ':mutual');
-    const start = seed % roster.length;
-    const count = Math.min(roster.length, 6);
-    return Array.from({ length: count }, (_, i) => roster[(start + i) % roster.length]);
-  }, [roster, profile.id]);
-
-  const mutualCount = roster.length > 0 ? 8 + (hashOf(profile.id) % 92) : 0;
-
-  const followersPreview = useMemo(() => {
-    if (roster.length === 0) return [];
-    const seed = hashOf(profile.id + ':followers');
-    const start = seed % roster.length;
-    const count = Math.min(roster.length, 12);
-    return Array.from({ length: count }, (_, i) => roster[(start + i) % roster.length]);
-  }, [roster, profile.id]);
+  const mutualConnections: DoctorProfile[] = [];
+  const mutualCount = 0;
 
   const handleNetworkConnect = (doctorId: string) => {
     setNetworkConnectedIds((prev) => {
@@ -451,39 +433,59 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
         </div>
       </div>
 
-      {/* Analytics Card (LinkedIn style) */}
+      {/* Analytics Card (LinkedIn style) — real numbers synced from FocusLinks-DBv2 */}
       {isCurrentUser && (
         <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-5 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
-                <Sliders className="h-4 w-4 text-blue-600" />
-                Analytics & Community Reach
-              </h2>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">Private to you • Updated 2 hours ago</p>
-            </div>
-            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded">
-              +18% Peer Engagement
-            </span>
+          <div>
+            <h2 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
+              <Sliders className="h-4 w-4 text-blue-600" />
+              Analytics & Community Reach
+            </h2>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">Private to you</p>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 pt-1">
-            <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
-              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Profile Views</span>
-              <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">{profile.profileViewsThisWeek}</span>
-              <span className="text-[10px] text-emerald-600 block mt-0.5">Past 7 days</span>
+          {analyticsLoading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-1" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60 space-y-2"
+                >
+                  <div className="h-3 w-16 rounded bg-neutral-200 dark:bg-neutral-800 animate-pulse" />
+                  <div className="h-5 w-10 rounded bg-neutral-200 dark:bg-neutral-800 animate-pulse" />
+                </div>
+              ))}
             </div>
-            <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
-              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Post Impressions</span>
-              <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">1,420</span>
-              <span className="text-[10px] text-blue-600 block mt-0.5">Clinical Pearls Reach</span>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-1">
+              <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
+                <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Profile views (all time)</span>
+                <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+                  {(analyticsRecord?.totals.profileViews ?? 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
+                <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Search appearances (all time)</span>
+                <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+                  {(analyticsRecord?.totals.searchAppearances ?? 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
+                <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Post views</span>
+                <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+                  {(analyticsRecord?.totals.postViews ?? 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
+                <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Engagements</span>
+                <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+                  {(analyticsRecord?.totals.engagements ?? 0).toLocaleString()}
+                </span>
+              </div>
             </div>
-            <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#121215] border border-neutral-200/60 dark:border-neutral-800/60">
-              <span className="text-xs text-neutral-500 dark:text-neutral-400 block mb-0.5">Search Appearances</span>
-              <span className="text-xl font-bold text-neutral-900 dark:text-neutral-100">{profile.searchAppearances}</span>
-              <span className="text-[10px] text-purple-600 block mt-0.5">Top: "Scleral Specialist SF"</span>
-            </div>
-          </div>
+          )}
+
+          <p className="text-[10px] text-neutral-400 dark:text-neutral-500">Synced from FocusLinks-DBv2</p>
         </div>
       )}
 
@@ -610,6 +612,20 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                     <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700">
                       {POST_CATEGORY_LABELS[post.cardCategory] ?? post.cardCategory}
                     </span>
+                  )}
+                  {isCurrentUser && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm('Delete this post? This removes it from the public database.')) {
+                          onDeletePost?.(post.id);
+                        }
+                      }}
+                      className="shrink-0 p-1.5 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                      title="Delete post"
+                      aria-label="Delete post"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   )}
                 </div>
 
@@ -1058,7 +1074,8 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
           </div>
 
-          {/* Mutual Connections */}
+          {/* Mutual Connections — hidden until real connection data exists (mutualCount > 0) */}
+          {mutualCount > 0 && (
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1144,6 +1161,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </p>
             )}
           </div>
+          )}
 
           {/* Followers */}
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
@@ -1157,35 +1175,16 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </p>
             </div>
 
-            {followersPreview.length === 0 ? (
+            {/* Real follower count only — no fabricated people until real follower data exists */}
+            {profile.followersCount === 0 ? (
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 No followers yet — share a clinical pearl to grow your audience.
               </p>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {followersPreview.map((doc) => (
-                  <button
-                    key={doc.id}
-                    onClick={() => onSwitchDoctor?.(doc.id)}
-                    className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/90 bg-neutral-50/50 dark:bg-[#131316] hover:border-blue-300 dark:hover:border-blue-800 transition-all flex flex-col items-center text-center gap-2"
-                  >
-                    <img
-                      src={doc.avatar}
-                      alt={doc.name}
-                      className="h-12 w-12 rounded-full object-cover ring-2 ring-neutral-200 dark:ring-neutral-700"
-                    />
-                    <span className="text-xs font-bold text-neutral-900 dark:text-white line-clamp-1">
-                      {doc.name}
-                    </span>
-                    <RoleChipSmall roleId={doc.profession} />
-                  </button>
-                ))}
-              </div>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                {profile.followersCount.toLocaleString()} followers — individual follower profiles aren't listed here yet.
+              </p>
             )}
-
-            <p className="text-xs text-neutral-400">
-              Showing {followersPreview.length} of {profile.followersCount.toLocaleString()} followers
-            </p>
           </div>
         </div>
       )}

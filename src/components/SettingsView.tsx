@@ -32,7 +32,8 @@ interface SettingsViewProps {
   currentUser: DoctorProfile;
   darkMode: boolean;
   onToggleDarkMode: () => void;
-  onUpdateProfile?: (updated: Partial<DoctorProfile>) => void;
+  /** Receives the FULL updated profile (same shape as App's handleSaveProfile). */
+  onUpdateProfile?: (updated: DoctorProfile) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -58,15 +59,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isSavedToast, setIsSavedToast] = useState(false);
 
   const handleSave = () => {
-    // Persist the toggle state through the profile-update callback.
-    onUpdateProfile?.({
+    // Persist the toggle state as part of the FULL updated profile so the
+    // change flows through the same DB-backed save path as the main profile
+    // editor (App's handleSaveProfile consumes a complete DoctorProfile).
+    const updatedProfile: DoctorProfile = {
+      ...currentUser,
       openTo: {
-        ...currentUser.openTo,
+        clinicalTrials: currentUser.openTo?.clinicalTrials ?? false,
         referrals: openForReferrals,
         consulting: openForConsults,
         locumTenens: openForLocum,
       },
-    });
+    };
+    onUpdateProfile?.(updatedProfile);
     setIsSavedToast(true);
     setTimeout(() => setIsSavedToast(false), 3000);
   };

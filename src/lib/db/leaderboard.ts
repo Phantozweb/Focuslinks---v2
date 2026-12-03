@@ -2,8 +2,8 @@
  * Leaderboard selector over the file database (leaderboard/seed.json —
  * { entries: TopicLeaderboardEntry[] }).
  *
- * Same signature as the retired mock module (data/mockLeaderboardData.ts),
- * but async because it reads through the DB client.
+ * Reads through the DB client (hence async). seed.json ships empty in
+ * production — boards populate as real member activity is recorded.
  */
 import { getCollection } from './client';
 import type { TopicLeaderboardEntry } from '../../types';

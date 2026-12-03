@@ -10,12 +10,6 @@ interface AskConsultModalProps {
   onSubmitQuestion: (newQuestionData: Omit<ClinicalQuestion, 'id' | 'createdAt' | 'upvotes' | 'downvotes' | 'answersCount' | 'viewsCount' | 'answers'>) => void;
 }
 
-const PRESET_SCANS = [
-  { label: 'Retina OCT B-scan', url: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=1000&auto=format&fit=crop&q=80' },
-  { label: 'Slit Lamp Anterior Segment', url: 'https://images.unsplash.com/photo-1582719471384-894fbb16e074?w=1000&auto=format&fit=crop&q=80' },
-  { label: 'Corneal Topography Map', url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=1000&auto=format&fit=crop&q=80' },
-];
-
 export const AskConsultModal: React.FC<AskConsultModalProps> = ({
   isOpen,
   onClose,
@@ -27,7 +21,7 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
   const [topicId, setTopicId] = useState(topics[0]?.id || 'topic-retina');
   const [content, setContent] = useState('');
   const [urgency, setUrgency] = useState<'routine' | 'urgent' | 'case-consult' | 'grand-rounds'>('case-consult');
-  const [tagsInput, setTagsInput] = useState('Retina, OCT, SecondOpinion');
+  const [tagsInput, setTagsInput] = useState('');
   
   // Patient Context
   const [patientAgeSex, setPatientAgeSex] = useState('');
@@ -262,7 +256,7 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
             />
           </div>
 
-          {/* Scan Link & Presets */}
+          {/* Scan Link */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 mb-1.5">
               Diagnostic Imaging URL (Optional)
@@ -274,24 +268,6 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
               placeholder="https://... (direct link to image scan)"
               className="w-full px-3 py-1.5 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#16161b] text-neutral-900 dark:text-white mb-2"
             />
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] text-neutral-400">Quick scan samples:</span>
-              {PRESET_SCANS.map((preset, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setImageUrl(preset.url)}
-                  className={`text-[11px] px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
-                    imageUrl === preset.url
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
           </div>
 
           {/* Tags */}

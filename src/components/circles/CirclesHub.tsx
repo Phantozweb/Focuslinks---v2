@@ -271,10 +271,12 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                   </span>
                 </div>
                 <div className="absolute top-3 right-3">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/80 backdrop-blur-md text-white text-[11px] font-bold">
-                    <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                    {circle.activeOnline || 42} Online
-                  </span>
+                  {circle.activeOnline ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/80 backdrop-blur-md text-white text-[11px] font-bold">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                      {circle.activeOnline} Online
+                    </span>
+                  ) : null}
                 </div>
                 <div className="absolute bottom-2.5 left-3 right-3 text-white">
                   <h3 className="font-bold text-base leading-snug line-clamp-1 group-hover:text-blue-300 transition-colors">
@@ -465,10 +467,12 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                     </div>
 
                     <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/90 backdrop-blur-md text-white text-xs font-bold shadow-xs">
-                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                        {group.activeOnline || 18} Live
-                      </span>
+                      {group.activeOnline ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/90 backdrop-blur-md text-white text-xs font-bold shadow-xs">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                          {group.activeOnline} Live
+                        </span>
+                      ) : null}
                     </div>
 
                     {/* Bottom Title inside Cover */}

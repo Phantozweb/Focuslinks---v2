@@ -104,7 +104,7 @@ const pickTopAnswer = (question: ClinicalQuestion): QuestionAnswer | null => {
    TopicHubView — a full hub space for one consult topic:
    Hero (gradient banner, follow, stats, Ask CTA) + 4 tabs
    (Feed · Q&A · Leaderboard · About). All data arrives via props
-   or the mock leaderboard module — nothing topic-specific is
+   or the DB-backed leaderboard — nothing topic-specific is
    hardcoded here.
    ------------------------------------------------------------------ */
 export const TopicHubView: React.FC<TopicHubViewProps> = ({

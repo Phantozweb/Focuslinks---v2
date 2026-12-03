@@ -17,6 +17,7 @@ import {
   Award
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
+import { trackSearchAppearance } from '../lib/analytics/service';
 import {
   DIRECTORY_FILTERS,
   ROLE_MAP,
@@ -66,12 +67,10 @@ interface DoctorsDirectoryViewProps {
 
 /**
  * Per-user persisted connection store: { [userId]: connectedMemberId[] }.
- * First-time users are seeded with a four-member demo set so the directory
- * feels alive out of the box; every toggle afterwards reads and writes this
- * store, so connections survive reloads per acting user.
+ * Connections start empty for every member; toggling Connect reads and
+ * writes this store, so connections survive reloads per acting user.
  */
 const CONNECTIONS_STORE_KEY = 'focuslinks-connections-v1';
-const DEMO_SEED_CONNECTIONS = ['doc-marcus-chen', 'doc-amara-thorne', 'doc-sarah-jenkins', 'doc-tariq-al-mansoor'];
 
 const readConnectionsStore = (): Record<string, string[]> => {
   try {
@@ -92,7 +91,7 @@ const writeConnectionsStore = (store: Record<string, string[]>): void => {
 
 const loadConnectionsFor = (userId: string): Set<string> => {
   const store = readConnectionsStore();
-  return new Set(store[userId] ?? DEMO_SEED_CONNECTIONS);
+  return new Set(store[userId] ?? []);
 };
 
 export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
@@ -205,6 +204,17 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
       return (b.connectionsCount ?? 0) - (a.connectionsCount ?? 0);
     });
   }, [allDoctors, matchesBaseFilters, selectedProfessionFilter, sortBy]);
+
+  // Search appearance analytics: whenever the filtered result list is recomputed,
+  // report the member ids surfaced to the viewer (current result page, capped at
+  // 20). The analytics service dedupes per member within a 10-minute window, so
+  // re-renders and filter tweaks don't double count.
+  useEffect(() => {
+    trackSearchAppearance(
+      filteredAndSortedDoctors.slice(0, 20).map((doc) => doc.id),
+      currentUser.id
+    );
+  }, [filteredAndSortedDoctors, currentUser.id]);
 
   // Faceted counts per profession chip: members matching the other active filters
   // (search / specialty / toggles). Members without a profession only count toward

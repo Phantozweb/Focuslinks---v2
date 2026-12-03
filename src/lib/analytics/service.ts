@@ -7,89 +7,198 @@
  *   trackSearchAppearance(authorIds)          — authorIds surfaced in search/directory results
  *   trackEngagement(authorId)                 — like/comment/repost landed on authorId's post
  *
- * Implementation requirements:
- *  - Events are queued (FIFO, persisted in localStorage `focuslinks-analytics-queue-v1`).
- *  - Self-actions NEVER count (isSelf / own-authorId events are dropped).
- *  - Flush: batched POST via dispatchAnalyticsEvents (writeBridge) — debounce
- *    ~30 s and on visibilitychange/pagehide; keep failures in the queue
- *    (cap 200 events, drop oldest).
+ * Hardening:
+ *  - Events are queued (FIFO, persisted in localStorage `focuslinks-analytics-queue-v1`,
+ *    in-memory write-through cache, rehydrated once per page load).
+ *  - Self-actions NEVER count: explicit viewerId/isSelf, plus the persisted session
+ *    id (`focuslinks-session-v1` → .id) as a guard when no viewerId was supplied.
+ *  - Dedup: at most ONE queued event per (targetId, metric) per 10 minutes
+ *    (in-memory timestamps, reset on page reload — acceptable). Duplicates are
+ *    skipped silently.
+ *  - Flush: batches of ≤50 events via dispatchAnalyticsEvents (writeBridge, the
+ *    ingest tool validates batch size) — every 30 s, on visibilitychange/pagehide,
+ *    and once immediately when the loop starts. On success only the events actually
+ *    sent are removed; 'unconfigured' keeps the queue and backs off 5 minutes;
+ *    'failed' keeps the queue for the next attempt. Queue cap 200 (drop oldest).
  *  - Every event: { id: <profileId>, day: todayUTC(), metric, delta: 1 }.
  */
 
 import type { AnalyticsEvent, AnalyticsMetric } from './types';
 import { todayUTC } from './types';
 import { dispatchAnalyticsEvents } from '../db/writeBridge';
+import { loadSession } from '../auth/session';
 
 const QUEUE_KEY = 'focuslinks-analytics-queue-v1';
 const MAX_QUEUE = 200;
+/** The DB ingest tool validates 1–50 events per dispatch. */
+const MAX_BATCH = 50;
+/** At most one queued event per (targetId, metric) within this window. */
+const DEDUP_WINDOW_MS = 10 * 60 * 1000;
+/** After an 'unconfigured' bridge result, wait this long before retrying. */
+const UNCONFIGURED_BACKOFF_MS = 5 * 60 * 1000;
+/** Profile ids: seeded kebab ids ('doc-marcus-chen') and registered hex ids ('doc-<8hex>'). */
+const PROFILE_ID_RE = /^doc-[a-z0-9][a-z0-9-]{2,}$/;
 
-function readQueue(): AnalyticsEvent[] {
-  try {
-    const raw = localStorage.getItem(QUEUE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as AnalyticsEvent[]) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+/* ------------------------------ queue store ------------------------------- */
+
+// In-memory source of truth, hydrated once from localStorage and written
+// through on every mutation so a reload always finds a consistent queue.
+let queueCache: AnalyticsEvent[] | null = null;
+
+function isEvent(value: unknown): value is AnalyticsEvent {
+  if (!value || typeof value !== 'object') return false;
+  const e = value as AnalyticsEvent;
+  return (
+    typeof e.id === 'string' &&
+    typeof e.day === 'string' &&
+    typeof e.metric === 'string' &&
+    typeof e.delta === 'number'
+  );
 }
 
-function writeQueue(events: AnalyticsEvent[]): void {
+function loadQueue(): AnalyticsEvent[] {
+  if (queueCache === null) {
+    try {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      queueCache = Array.isArray(parsed) ? parsed.filter(isEvent) : [];
+    } catch {
+      queueCache = [];
+    }
+  }
+  return queueCache;
+}
+
+function persistQueue(): void {
   try {
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(events.slice(-MAX_QUEUE)));
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(loadQueue().slice(-MAX_QUEUE)));
   } catch {
     /* best effort */
   }
 }
 
-function enqueue(event: AnalyticsEvent | null): void {
-  if (!event) return;
-  const queue = readQueue();
+/** Append one event, enforcing the 200-event cap (drop oldest). */
+function enqueue(event: AnalyticsEvent): void {
+  const queue = loadQueue();
   queue.push(event);
-  writeQueue(queue);
+  if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+  persistQueue();
 }
 
-function makeEvent(id: string, metric: AnalyticsMetric): AnalyticsEvent | null {
-  if (!/^doc-[0-9a-f]{8}$/.test(id)) return null;
-  return { id, day: todayUTC(), metric, delta: 1 };
+/* --------------------------- self-guard + dedup ---------------------------- */
+
+/** Logged-in profile id from the persisted session (extra self-guard). */
+function sessionUserId(): string | null {
+  return loadSession()?.id ?? null;
 }
+
+const recentEnqueues = new Map<string, number>();
+
+function dedupKey(targetId: string, metric: AnalyticsMetric): string {
+  return `${metric}:${targetId}`;
+}
+
+/** True when an event for this (targetId, metric) was queued < 10 min ago. */
+function seenRecently(targetId: string, metric: AnalyticsMetric): boolean {
+  const last = recentEnqueues.get(dedupKey(targetId, metric));
+  return last !== undefined && Date.now() - last < DEDUP_WINDOW_MS;
+}
+
+function markEnqueued(targetId: string, metric: AnalyticsMetric): void {
+  if (recentEnqueues.size > 1024) {
+    const cutoff = Date.now() - DEDUP_WINDOW_MS;
+    for (const [key, at] of recentEnqueues) {
+      if (at <= cutoff) recentEnqueues.delete(key);
+    }
+  }
+  recentEnqueues.set(dedupKey(targetId, metric), Date.now());
+}
+
+/**
+ * Validate, self-guard, dedup and queue one signal. Events for the logged-in
+ * user's own id (explicit viewerId, else the session id) and duplicates of a
+ * recent (targetId, metric) signal are dropped silently.
+ */
+function queueEvent(targetId: string, metric: AnalyticsMetric, viewerId?: string): void {
+  if (!PROFILE_ID_RE.test(targetId)) return;
+  const viewer = viewerId ?? sessionUserId();
+  if (viewer && viewer === targetId) return; // logged-in user's own id never counts
+  if (seenRecently(targetId, metric)) return;
+  markEnqueued(targetId, metric);
+  enqueue({ id: targetId, day: todayUTC(), metric, delta: 1 });
+}
+
+/* ---------------------------- tracking API -------------------------------- */
 
 export function trackProfileView(viewedProfileId: string, isSelf: boolean): void {
   if (isSelf) return; // self-views never count
-  enqueue(makeEvent(viewedProfileId, 'profileViews'));
+  queueEvent(viewedProfileId, 'profileViews'); // session id guards as a fallback
 }
 
 export function trackPostView(authorId: string, viewerId?: string): void {
-  if (viewerId && viewerId === authorId) return;
-  enqueue(makeEvent(authorId, 'postViews'));
+  queueEvent(authorId, 'postViews', viewerId);
 }
 
 export function trackSearchAppearance(authorIds: string[], viewerId?: string): void {
   for (const id of authorIds) {
-    if (viewerId && viewerId === id) continue;
-    enqueue(makeEvent(id, 'searchAppearances'));
+    queueEvent(id, 'searchAppearances', viewerId);
   }
 }
 
 export function trackEngagement(authorId: string, viewerId?: string): void {
-  if (viewerId && viewerId === authorId) return;
-  enqueue(makeEvent(authorId, 'engagements'));
+  queueEvent(authorId, 'engagements', viewerId);
 }
 
-let flushTimer: number | null = null;
+/* ------------------------------- flushing --------------------------------- */
 
-/** Flush the queue to the DB ingest workflow (no-op when bridge unconfigured). */
+let lastUnconfiguredAt = 0;
+let flushing = false;
+
+/**
+ * Flush the queue to the DB ingest workflow in batches of ≤50 events.
+ * On success only the events actually sent are removed (anything enqueued
+ * while the request was in flight is preserved). 'unconfigured' keeps the
+ * queue and backs off for 5 minutes; 'failed' keeps the queue for the next
+ * attempt. Never throws; re-entrant calls are ignored while a flush runs.
+ */
 export async function flushAnalytics(): Promise<void> {
-  const queue = readQueue();
-  if (queue.length === 0) return;
-  const result = await dispatchAnalyticsEvents(queue);
-  if (result === 'dispatched') writeQueue([]);
-  // 'unconfigured' / 'failed' → events stay queued for the next attempt
+  if (flushing) return;
+  if (Date.now() - lastUnconfiguredAt < UNCONFIGURED_BACKOFF_MS) return;
+  flushing = true;
+  try {
+    let batch = loadQueue().slice(0, MAX_BATCH);
+    while (batch.length > 0) {
+      const result = await dispatchAnalyticsEvents(batch);
+      if (result !== 'dispatched') {
+        if (result === 'unconfigured') lastUnconfiguredAt = Date.now();
+        break; // events stay queued for the next attempt
+      }
+      // Remove exactly the events that were sent (by identity in the
+      // write-through queue) — concurrent enqueues are preserved.
+      const queue = loadQueue();
+      for (const event of batch) {
+        const i = queue.indexOf(event);
+        if (i !== -1) queue.splice(i, 1);
+      }
+      persistQueue();
+      batch = loadQueue().slice(0, MAX_BATCH);
+    }
+  } finally {
+    flushing = false;
+  }
 }
 
-/** Long-lived flush loop — call once from App on login. */
+let flushLoopStarted = false;
+
+/**
+ * Long-lived flush loop — call once from App on login. Idempotent: the 30 s
+ * interval, visibilitychange and pagehide flush hooks are registered once per
+ * page; flushes immediately when the queue is non-empty.
+ */
 export function startAnalyticsFlushLoop(): void {
-  if (flushTimer !== null) return;
-  flushTimer = window.setInterval(() => {
+  if (flushLoopStarted) return;
+  flushLoopStarted = true;
+  window.setInterval(() => {
     void flushAnalytics();
   }, 30_000);
   window.addEventListener('visibilitychange', () => {
@@ -98,9 +207,10 @@ export function startAnalyticsFlushLoop(): void {
   window.addEventListener('pagehide', () => {
     void flushAnalytics();
   });
+  void flushAnalytics(); // flush anything persisted by a previous session
 }
 
 /** Test/inspection helper. */
 export function pendingAnalyticsCount(): number {
-  return readQueue().length;
+  return loadQueue().length;
 }

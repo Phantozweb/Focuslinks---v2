@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { AppSidebar } from './components/layout/AppSidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -22,7 +22,10 @@ import { CommunityView } from './components/community';
 import { useAuth } from './lib/auth';
 import type { AuthSessionUser } from './lib/auth';
 import { getCollection } from './lib/db/client';
-import { getResolvedMembers, createTransientProfile } from './lib/db/hydrate';
+import { getResolvedMembers, createTransientProfile, fetchProfileRecord } from './lib/db/hydrate';
+import { profilePatchFromDoctorProfile, mergeProfileRecord } from './lib/db/profiles';
+import { dispatchProfileUpdate, dispatchPostCreate, dispatchPostDelete, type PostDispatch } from './lib/db/writeBridge';
+import { startAnalyticsFlushLoop, trackProfileView } from './lib/analytics/service';
 import { Eye, RefreshCw, AlertTriangle } from 'lucide-react';
 import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
 
@@ -37,6 +40,15 @@ type DbAnswer = Omit<QuestionAnswer, 'author'> & { authorId: string | null };
 type DbQuestionRow = Omit<ClinicalQuestion, 'author' | 'answers'> & { authorId: string | null; answers: DbAnswer[] };
 interface DbQuestionsFile {
   questions: DbQuestionRow[];
+}
+
+/* ClinicalPost cardCategory → write-bridge post kind ('oct' cards are case posts). */
+function dispatchKindForCard(card: ClinicalPost['cardCategory']): PostDispatch['kind'] {
+  if (card === 'media') return 'media';
+  if (card === 'oct') return 'case';
+  if (card === 'poll') return 'poll';
+  if (card === 'article') return 'article';
+  return 'pearl';
 }
 
 export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
@@ -60,6 +72,12 @@ export default function App() {
   const [questions, setQuestions] = useState<ClinicalQuestion[]>([]);
   const [dbState, setDbState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [identityReady, setIdentityReady] = useState(false);
+
+  // Last locally-saved profile per session — rehydration must never wipe it
+  // (the DB record lags behind the save until the ingest workflow commits).
+  const savedProfileRef = useRef<DoctorProfile | null>(null);
+  // The "bridge not configured" warning is shown once per page, not per save.
+  const writeBridgeWarnedRef = useRef(false);
 
   // Real session identity — the single source of truth for login state.
   const { status: authStatus, user: authUser, logout: authLogout } = useAuth();
@@ -147,28 +165,55 @@ export default function App() {
 
   // Rehydrate the logged-in identity from the DB directory. Pending members
   // keep their session fields until a maintainer merges their registration.
+  // The writable profile record (if any) is merged on top of the base so
+  // synced profile edits survive; a NOT-yet-synced local save (savedProfileRef)
+  // wins outright — the DB record lags the save, so merging it would revert.
   useEffect(() => {
     if (authStatus === 'loading') return;
+    // Analytics flush loop — registered once per page, on first authentication.
+    if (authStatus === 'authenticated') startAnalyticsFlushLoop();
     if (!authUser) {
+      savedProfileRef.current = null;
       setCurrentUser(createTransientProfile());
       setIdentityReady(true);
       return;
     }
-    const profile = allDoctors.find((d) => d.id === authUser.id);
-    setCurrentUser(
-      profile
-        ? profile
-        : createTransientProfile({
-            id: authUser.id,
-            name: authUser.displayName,
-            membershipId: authUser.membershipId ?? undefined,
-            roleId: authUser.roleId ?? undefined,
-            avatar: authUser.avatar ?? undefined,
-          }),
-    );
+    // A locally-saved edit is newer than anything the directory row can
+    // offer — keep it as the base so unrelated allDoctors reloads never
+    // wipe pending users' edits.
+    const saved = savedProfileRef.current?.id === authUser.id ? savedProfileRef.current : null;
+    const base =
+      saved ??
+      allDoctors.find((d) => d.id === authUser.id) ??
+      createTransientProfile({
+        id: authUser.id,
+        name: authUser.displayName,
+        membershipId: authUser.membershipId ?? undefined,
+        roleId: authUser.roleId ?? undefined,
+        avatar: authUser.avatar ?? undefined,
+      });
+    setCurrentUser(base);
     // The workspace paints only with the real identity — the transient frame
     // would render empty avatar sources and ''-keyed identity lists.
     setIdentityReady(true);
+    if (!saved) {
+      let alive = true;
+      // Missing records are normal (404s until the member's first edit
+      // commits); any failure just leaves the base standing.
+      fetchProfileRecord(authUser.id)
+        .then((record) => {
+          if (!alive || !record) return;
+          // A save landing while the record was in flight is newer — skip.
+          if (savedProfileRef.current?.id === authUser.id) return;
+          setCurrentUser(mergeProfileRecord(base, record));
+        })
+        .catch(() => {
+          /* record unavailable — the base stands */
+        });
+      return () => {
+        alive = false;
+      };
+    }
   }, [authStatus, authUser, allDoctors]);
 
   const toggleDarkMode = () => {
@@ -186,6 +231,8 @@ export default function App() {
 
   // Switch to viewing a doctor's LinkedIn profile
   const handleViewDoctorProfile = (doctorId: string) => {
+    // Analytics: every open counts; the service drops self-views itself.
+    trackProfileView(doctorId, doctorId === currentUser.id);
     if (doctorId === currentUser.id) {
       setViewingDoctor(currentUser);
       setCurrentTab('profile');
@@ -245,7 +292,8 @@ export default function App() {
     }
   };
 
-  // Save edited profile
+  // Save edited profile — optimistic local update, then a fire-and-forget
+  // write-bridge dispatch (the ingest workflow commits the DB record).
   const handleSaveProfile = (updatedProfile: DoctorProfile) => {
     setCurrentUser(updatedProfile);
     if (viewingDoctor.id === updatedProfile.id) {
@@ -254,6 +302,15 @@ export default function App() {
     setAllDoctors((prev) =>
       prev.map((d) => (d.id === updatedProfile.id ? updatedProfile : d))
     );
+    savedProfileRef.current = updatedProfile;
+    void dispatchProfileUpdate(updatedProfile.id, profilePatchFromDoctorProfile(updatedProfile)).then((result) => {
+      if (result === 'failed') {
+        console.warn('Profile sync failed — will retry on next save');
+      } else if (result === 'unconfigured' && !writeBridgeWarnedRef.current) {
+        writeBridgeWarnedRef.current = true;
+        console.warn('DB write bridge not configured — edit kept locally');
+      }
+    });
   };
 
   // Like a post
@@ -389,7 +446,25 @@ export default function App() {
     };
 
     setPosts((prev) => [newPost, ...prev]);
+    // Write-bridge dispatch — fire-and-forget; the ingest workflow commits.
+    void dispatchPostCreate({
+      authorId: currentUser.id,
+      kind: dispatchKindForCard(newPost.cardCategory),
+      pearlHeadline: newPost.pearlHeadline ?? null,
+      title: newPost.articleMetadata?.title ?? null,
+      content: newPost.content,
+      images: newPost.images,
+      tags: newPost.tags,
+      clinicalData: newPost.clinicalMetadata ?? null,
+      createdAt: new Date().toISOString(),
+    });
     setCurrentTab('feed');
+  };
+
+  // Delete a post — optimistic local removal + write-bridge dispatch.
+  const handleDeletePost = (postId: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    void dispatchPostDelete(postId, currentUser.id);
   };
 
   // Toggle group membership
@@ -857,6 +932,7 @@ export default function App() {
               }}
               activeFilter={activeFilter}
               onSelectFilter={setActiveFilter}
+              onDeletePost={handleDeletePost}
             />
           )}
 
@@ -966,6 +1042,7 @@ export default function App() {
               onSwitchDoctor={(docId) => handleViewDoctorProfile(docId)}
               allDoctors={allDoctors}
               onBackToDirectory={() => setCurrentTab('doctors')}
+              onDeletePost={handleDeletePost}
             />
           )}
 

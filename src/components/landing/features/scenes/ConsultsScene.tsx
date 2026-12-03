@@ -70,7 +70,7 @@ export const ConsultsScene: React.FC<{ t: number }> = ({ t: tG }) => {
                 <div className="relative min-w-0">
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[9px] font-bold">
                     <Stethoscope className="h-2.5 w-2.5" />
-                    Clinical Consults • The Peer Brain Trust
+                    Clinical Consults • Peer Case Network
                   </span>
                   <h3 className="text-[15px] font-black tracking-tight mt-0.5">
                     Peer Consults & Second Opinions
@@ -303,7 +303,7 @@ export const ConsultsScene: React.FC<{ t: number }> = ({ t: tG }) => {
         t={tG}
         start={10300}
         end={PUNCH_AT - 200}
-        line="19 hubs. One brain trust."
+        line="19 hubs. One peer network."
         accent="violet"
       />
       <AdPunchline

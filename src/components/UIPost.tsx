@@ -6,7 +6,6 @@ import {
   BookOpen,
   BarChart2,
   Stethoscope,
-  Image as ImageIcon,
   Images,
   Camera,
   ShieldCheck,
@@ -118,29 +117,6 @@ const POST_FORMATS: PostFormatDef[] = [
   },
 ];
 
-const SAMPLE_SCANS = [
-  {
-    id: 'slit-lamp',
-    name: 'Slit Lamp Cornea',
-    url: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'as-oct',
-    name: 'AS-OCT Scleral Vault',
-    url: 'https://images.unsplash.com/photo-1583912267670-6575ad472688?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'optos',
-    name: 'Optos 200° Widefield',
-    url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=800&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'pentacam',
-    name: 'Pentacam Topography',
-    url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=800&auto=format&fit=crop&q=80',
-  },
-];
-
 const SUGGESTED_TAGS = [
   '#OptometryPearls',
   '#SlitLamp',
@@ -249,7 +225,6 @@ export const UIPost: React.FC<UIPostProps> = ({
   const [customTagInput, setCustomTagInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  const [showSamplePicker, setShowSamplePicker] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -451,7 +426,6 @@ export const UIPost: React.FC<UIPostProps> = ({
     setCustomTagInput('');
     setTouched({});
     setSubmitAttempted(false);
-    setShowSamplePicker(false);
     setIsDragging(false);
   };
 
@@ -494,7 +468,7 @@ export const UIPost: React.FC<UIPostProps> = ({
   };
 
   // ================================================================
-  //  MEDIA HANDLING (upload + drag & drop + samples)
+  //  MEDIA HANDLING (upload + drag & drop)
   // ================================================================
 
   const handleFiles = (files: FileList | File[] | null, cap: number) => {
@@ -526,17 +500,6 @@ export const UIPost: React.FC<UIPostProps> = ({
       };
       reader.readAsDataURL(file);
     });
-  };
-
-  const handleAddSampleScan = (preset: (typeof SAMPLE_SCANS)[number], cap: number) => {
-    setAttachedImages((prev) =>
-      prev.length >= cap
-        ? prev
-        : [
-            ...prev,
-            { id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, src: preset.url, alt: preset.name },
-          ]
-    );
   };
 
   const handleRemoveImage = (id: string) => {
@@ -1009,41 +972,6 @@ export const UIPost: React.FC<UIPostProps> = ({
                     </ul>
                   )}
 
-                  {/* Sample scans helper */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setShowSamplePicker((v) => !v)}
-                      aria-expanded={showSamplePicker}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-                    >
-                      <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                      {showSamplePicker ? 'Hide sample scans' : 'No photos handy? Use a sample scan'}
-                    </button>
-                    {showSamplePicker && (
-                      <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {SAMPLE_SCANS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => handleAddSampleScan(preset, MAX_MEDIA_IMAGES)}
-                            disabled={attachedImages.length >= MAX_MEDIA_IMAGES}
-                            className="group relative rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 hover:border-blue-500 text-left transition-all cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                          >
-                            <img
-                              src={preset.url}
-                              alt={preset.name}
-                              className="h-16 w-full object-cover group-hover:scale-105 transition-transform motion-reduce:transition-none"
-                            />
-                            <span className="block p-1.5 text-[10px] font-bold text-neutral-800 dark:text-neutral-200 truncate">
-                              {preset.name}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
                   {/* Caption */}
                   <div>
                     <FieldLabel
@@ -1204,36 +1132,6 @@ export const UIPost: React.FC<UIPostProps> = ({
                         <Upload className="h-4 w-4 text-emerald-500" aria-hidden="true" />
                         Attach diagnostic scans (drag & drop or browse)
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowSamplePicker((v) => !v)}
-                        aria-expanded={showSamplePicker}
-                        className="px-3 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        Sample scans
-                      </button>
-                    </div>
-                  )}
-
-                  {showSamplePicker && attachedImages.length < MAX_CASE_IMAGES && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {SAMPLE_SCANS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => handleAddSampleScan(preset, MAX_CASE_IMAGES)}
-                          className="group relative rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 hover:border-emerald-500 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                        >
-                          <img
-                            src={preset.url}
-                            alt={preset.name}
-                            className="h-16 w-full object-cover group-hover:scale-105 transition-transform motion-reduce:transition-none"
-                          />
-                          <span className="block p-1.5 text-[10px] font-bold text-neutral-800 dark:text-neutral-200 truncate">
-                            {preset.name}
-                          </span>
-                        </button>
-                      ))}
                     </div>
                   )}
 

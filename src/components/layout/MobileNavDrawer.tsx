@@ -18,11 +18,20 @@ import {
   Moon,
   HelpCircle,
   Stethoscope,
-  Globe2
+  Globe2,
+  type LucideIcon
 } from 'lucide-react';
 import { DoctorProfile } from '../../types';
 import { ActiveTabType } from './AppSidebar';
 import { DoctorAvatar } from '../common/DoctorAvatar';
+
+interface MobileNavItem {
+  id: ActiveTabType;
+  label: string;
+  subtext: string;
+  icon: LucideIcon;
+  badge?: string;
+}
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -72,8 +81,8 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
     { id: 'community' as const, label: 'Community', subtext: 'Academy, Library, Webinars & Labs', icon: Globe2, badge: 'Hub' },
   ];
 
-  const intelligenceItems = [
-    { id: 'analytics' as const, label: 'Analytics', subtext: 'Case impact & CE hours', icon: BarChart3, badge: 'Hub' },
+  const intelligenceItems: MobileNavItem[] = [
+    { id: 'analytics' as const, label: 'Analytics', subtext: 'Case impact & CE hours', icon: BarChart3 },
     { id: 'profile' as const, label: 'My Profile', subtext: 'Your posts, network & story', icon: User },
     { id: 'settings' as const, label: 'Settings', subtext: 'HIPAA rules & preferences', icon: Settings },
   ];
@@ -134,7 +143,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
               className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
             >
               <KeyRound className="h-4 w-4" />
-              <span>Log In (Gmail / ID)</span>
+              <span>Sign In</span>
             </button>
           )}
         </div>

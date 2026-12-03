@@ -28,6 +28,7 @@ import {
   ListChecks,
   User as UserIcon,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import { ClinicalPost, DoctorProfile, ClinicalStory } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
@@ -64,6 +65,7 @@ interface FeedViewProps {
   onBookmarkPost: (postId: string) => void;
   onVotePoll: (postId: string, optionId: string) => void;
   onAddComment: (postId: string, commentText: string) => void;
+  onDeletePost?: (postId: string) => void;
   activeFilter: string;
   onSelectFilter: (filter: string) => void;
 }
@@ -80,6 +82,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onBookmarkPost,
   onVotePoll,
   onAddComment,
+  onDeletePost,
   activeFilter,
   onSelectFilter,
 }) => {
@@ -478,7 +481,23 @@ export const FeedView: React.FC<FeedViewProps> = ({
       {/* ============================================================== */}
       {/* 3. PURE MASONRY FEED — per-format post cards                   */}
       {/* ============================================================== */}
-      {filteredPosts.length === 0 ? (
+      {posts.length === 0 ? (
+        <div className="rounded-3xl border border-neutral-200/70 dark:border-white/10 bg-white/90 dark:bg-[#141420]/90 backdrop-blur-xl p-10 text-center shadow-sm">
+          <div className="mx-auto mb-3 h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
+            <Stethoscope className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">No cases yet</h3>
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            Be the first to share a clinical case with the network.
+          </p>
+          <button
+            onClick={() => onOpenNewPost('case')}
+            className="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
+          >
+            Share the first case
+          </button>
+        </div>
+      ) : filteredPosts.length === 0 ? (
         <div className="rounded-3xl border border-neutral-200/70 dark:border-white/10 bg-white/90 dark:bg-[#141420]/90 backdrop-blur-xl p-10 text-center shadow-sm">
           <div className="mx-auto mb-3 h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
             <AlertCircle className="h-6 w-6" aria-hidden="true" />
@@ -503,6 +522,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             const isPearl = post.cardCategory === 'pearl';
             const isArticle = post.cardCategory === 'article' || !!post.articleMetadata;
             const isCase = !isArticle && !isPearl && !isMedia && !isPoll;
+            const isOwnPost = post.author.id === currentUser.id;
 
             // Aspect ratio matching (single-image case cards)
             let imageRatioClass = 'aspect-[4/3]';
@@ -673,7 +693,25 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       </div>
                     </div>
 
-                    <span className="text-[10px] text-neutral-400 shrink-0">{post.createdAt}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] text-neutral-400">{post.createdAt}</span>
+                      {isOwnPost && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm('Delete this post? This removes it from the public database.')) {
+                              onDeletePost?.(post.id);
+                            }
+                          }}
+                          aria-label="Delete this post"
+                          title="Delete post"
+                          className="p-1 rounded-md text-neutral-400 hover:text-red-600 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* ---------------- ARTICLE: editorial title block ---------------- */}

@@ -8,7 +8,7 @@
  */
 
 export interface AuthSessionUser {
-  /** Profile id (e.g. 'doc-sirenjeev', or a freshly registered 'doc-…'). */
+  /** Profile id (e.g. 'doc-1a2b3c4d', or a freshly registered 'doc-…'). */
   id: string;
   displayName: string;
   /** null until a membership id is issued (pending registrations keep it). */
