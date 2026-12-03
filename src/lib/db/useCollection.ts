@@ -11,11 +11,16 @@ export interface DbState<T> {
   error: Error | null;
 }
 
-/** Load any collection file: `useCollection<DirectoryMembers>('directory/members.json')`. */
-export function useCollection<T = unknown>(relPath: string): DbState<T> {
-  const [state, setState] = useState<DbState<T>>({ data: null, loading: true, error: null });
+/** Load any collection file: `useCollection<DirectoryMembers>('directory/members.json')`.
+ *  Pass `null` to idle (no fetch) — useful when the path resolves asynchronously. */
+export function useCollection<T = unknown>(relPath: string | null): DbState<T> {
+  const [state, setState] = useState<DbState<T>>({ data: null, loading: Boolean(relPath), error: null });
 
   useEffect(() => {
+    if (!relPath) {
+      setState({ data: null, loading: false, error: null });
+      return;
+    }
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: null }));
     getCollection<T>(relPath)

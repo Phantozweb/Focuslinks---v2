@@ -44,8 +44,11 @@ export function dbWriteConfigured(): boolean {
   return typeof WRITE_TOKEN === 'string' && WRITE_TOKEN.length > 0;
 }
 
+/** All event types the DBv2 ingest workflow routes (see .github/workflows/db-ingest.yml). */
+export type DbEventType = 'registration' | 'profile_update' | 'analytics_event' | 'post_create' | 'post_delete';
+
 /** Trigger the DB ingest workflow. Never throws — callers get a result. */
-export async function dispatchRegistration(payload: RegistrationDispatch): Promise<DispatchResult> {
+async function dispatch(eventType: DbEventType, payload: Record<string, unknown>): Promise<DispatchResult> {
   if (!dbWriteConfigured()) return 'unconfigured';
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
@@ -59,17 +62,76 @@ export async function dispatchRegistration(payload: RegistrationDispatch): Promi
         'X-GitHub-Api-Version': '2022-11-28',
       },
       body: JSON.stringify({
-        event_type: 'registration',
-        client_payload: { v: 1, source: 'focuslinks-web', registration: payload },
+        event_type: eventType,
+        client_payload: { v: 1, source: 'focuslinks-web', ...payload },
       }),
       signal: controller.signal,
     });
     // 204 = dispatch accepted. Anything else (bad token, rate limit, repo
-    // moved) falls back to the exportable registration flow.
+    // moved) is reported so callers can fall back.
     return response.status === 204 ? 'dispatched' : 'failed';
   } catch {
     return 'failed';
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/** Trigger the DB ingest workflow. Never throws — callers get a result. */
+export async function dispatchRegistration(payload: RegistrationDispatch): Promise<DispatchResult> {
+  return dispatch('registration', { registration: payload });
+}
+
+/* ----------------------------- profile updates ----------------------------- */
+
+/**
+ * My Profile section save. `patch` must only contain whitelisted editable
+ * fields (see profiles.ts profilePatchFromDoctorProfile) — the ingest tool
+ * enforces the same whitelist and rejects credential/email-shaped fields.
+ */
+export async function dispatchProfileUpdate(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<DispatchResult> {
+  return dispatch('profile_update', { profileUpdate: { id, patch } });
+}
+
+/* ------------------------------ analytics --------------------------------- */
+
+export interface AnalyticsDispatchEvent {
+  id: string;
+  day: string;
+  metric: string;
+  delta: number;
+}
+
+/** Batch of clamped tracking events (1–50 per dispatch, tool validates). */
+export async function dispatchAnalyticsEvents(
+  events: AnalyticsDispatchEvent[],
+): Promise<DispatchResult> {
+  if (events.length === 0) return 'dispatched';
+  return dispatch('analytics_event', { analyticsEvents: events });
+}
+
+/* -------------------------------- posts ----------------------------------- */
+
+export interface PostDispatch {
+  id?: string;
+  authorId: string;
+  kind: 'pearl' | 'media' | 'case' | 'poll' | 'article';
+  pearlHeadline?: string | null;
+  title?: string | null;
+  content: string;
+  images?: string[];
+  tags?: string[];
+  clinicalData?: Record<string, unknown> | null;
+  createdAt?: string;
+}
+
+export async function dispatchPostCreate(post: PostDispatch): Promise<DispatchResult> {
+  return dispatch('post_create', { post });
+}
+
+export async function dispatchPostDelete(postId: string, authorId: string): Promise<DispatchResult> {
+  return dispatch('post_delete', { postDelete: { postId, authorId } });
 }
