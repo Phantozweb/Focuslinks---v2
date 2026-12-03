@@ -7,12 +7,15 @@ interface ProposeCircleModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (newCircle: Partial<OdGroup>) => void;
+  /** DB-backed propose path — App dispatches circle_create through the write bridge. */
+  onProposeCircle?: (draft: { name: string; description: string; specialtyTag?: string }) => void;
 }
 
 export const ProposeCircleModal: React.FC<ProposeCircleModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  onProposeCircle,
 }) => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Specialty Lenses');
@@ -73,7 +76,18 @@ export const ProposeCircleModal: React.FC<ProposeCircleModalProps> = ({
       ],
     };
 
-    onSubmit(newGroup);
+    // DB-backed path when wired (App owns the optimistic append + circle_create
+    // dispatch); the local-session onSubmit stays as the legacy fallback so the
+    // proposed circle is never appended twice.
+    if (onProposeCircle) {
+      onProposeCircle({
+        name: name.trim(),
+        description: description.trim(),
+        specialtyTag: category,
+      });
+    } else {
+      onSubmit(newGroup);
+    }
     onClose();
   };
 

@@ -24,10 +24,22 @@ import type { AuthSessionUser } from './lib/auth';
 import { getCollection } from './lib/db/client';
 import { getResolvedMembers, createTransientProfile, fetchProfileRecord } from './lib/db/hydrate';
 import { profilePatchFromDoctorProfile, mergeProfileRecord } from './lib/db/profiles';
-import { dispatchProfileUpdate, dispatchPostCreate, dispatchPostDelete, type PostDispatch } from './lib/db/writeBridge';
+import { useCollection } from './lib/db/useCollection';
+import {
+  dispatchProfileUpdate,
+  dispatchPostCreate,
+  dispatchPostDelete,
+  dispatchCircleJoin,
+  dispatchCircleLeave,
+  dispatchCircleCreate,
+  dispatchThreadPost,
+  dispatchCircleMessage,
+  type DispatchResult,
+  type PostDispatch,
+} from './lib/db/writeBridge';
 import { startAnalyticsFlushLoop, trackProfileView } from './lib/analytics/service';
 import { Eye, RefreshCw, AlertTriangle } from 'lucide-react';
-import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
+import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, CircleThread, CircleChatMessage, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
 
 /* FocusLinks-DBv2 file shapes (author objects are stored as authorId refs). */
 interface DbPostsFile {
@@ -40,6 +52,20 @@ type DbAnswer = Omit<QuestionAnswer, 'author'> & { authorId: string | null };
 type DbQuestionRow = Omit<ClinicalQuestion, 'author' | 'answers'> & { authorId: string | null; answers: DbAnswer[] };
 interface DbQuestionsFile {
   questions: DbQuestionRow[];
+}
+
+/* FocusLinks-DBv2 circle file shapes (author objects are stored as authorId refs). */
+type DbCircleThreadRow = Omit<CircleThread, 'author'> & { authorId: string | null };
+type DbCircleMessageRow = Omit<CircleChatMessage, 'author'> & { authorId: string | null };
+
+/** localStorage mirror of locally-joined circle ids (kept until CI merges memberships). */
+const LOCAL_CIRCLES_KEY = 'focuslinks-local-circles-v1';
+
+/** 12-hex id suffix from CSPRNG bytes — the established client-id pattern (post-<12hex>). */
+function clientIdHex(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 /* ClinicalPost cardCategory → write-bridge post kind ('oct' cards are case posts). */
@@ -67,6 +93,21 @@ export default function App() {
   const [posts, setPosts] = useState<ClinicalPost[]>([]);
   const [stories, setStories] = useState<ClinicalStory[]>([]);
   const [groups, setGroups] = useState<OdGroup[]>([]);
+  // Circle memberships: DB rows merge with locally-joined ids — the localStorage
+  // mirror keeps joins alive across refreshes until the CI ingest commits them.
+  const membershipsFile = useCollection<{ byUser: Record<string, string[]> }>('circles/memberships.json');
+  const [localJoinedCircleIds, setLocalJoinedCircleIds] = useState<string[]>(() => {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(LOCAL_CIRCLES_KEY) ?? '[]');
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  // Optimistic mirrors of the thread/message rows being dispatched — the DB
+  // lists (rendered by CirclesView) lag behind until the ingest commits.
+  const [circleThreads, setCircleThreads] = useState<DbCircleThreadRow[]>([]);
+  const [circleMessages, setCircleMessages] = useState<DbCircleMessageRow[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [topics, setTopics] = useState<QuestionTopic[]>([]);
   const [questions, setQuestions] = useState<ClinicalQuestion[]>([]);
@@ -216,6 +257,11 @@ export default function App() {
     }
   }, [authStatus, authUser, allDoctors]);
 
+  // Circles the current user belongs to: DB memberships merged with the local
+  // joined-ids mirror (the local rows win until the ingest workflow commits).
+  const dbMyCircleIds = membershipsFile.data?.byUser[currentUser.id] ?? [];
+  const myCircleIds = Array.from(new Set([...localJoinedCircleIds, ...dbMyCircleIds]));
+
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
   };
@@ -311,6 +357,18 @@ export default function App() {
         console.warn('DB write bridge not configured — edit kept locally');
       }
     });
+  };
+
+  // Circle write-bridge dispatches share the profile-save policy: warn once per
+  // page when no PAT is configured, console.warn on hard failures. The
+  // optimistic local state always stands — dispatches never block the UI.
+  const noteCircleDispatch = (what: string) => (result: DispatchResult) => {
+    if (result === 'failed') {
+      console.warn(`Circle ${what} sync failed — kept locally`);
+    } else if (result === 'unconfigured' && !writeBridgeWarnedRef.current) {
+      writeBridgeWarnedRef.current = true;
+      console.warn('DB write bridge not configured — kept locally');
+    }
   };
 
   // Like a post
@@ -424,9 +482,7 @@ export default function App() {
   const handleCreatePost = (postData: Partial<ClinicalPost>) => {
     // Client-side id (post-<12 hex>, accepted by the ingest gate) keeps the
     // optimistic row and the DB row identical so deletes target the right id.
-    const newPostId = `post-${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
-      b.toString(16).padStart(2, '0'),
-    ).join('')}`;
+    const newPostId = `post-${clientIdHex()}`;
     const newPost: ClinicalPost = {
       id: newPostId,
       author: currentUser,
@@ -475,20 +531,112 @@ export default function App() {
     void dispatchPostDelete(postId, currentUser.id);
   };
 
-  // Toggle group membership
-  const handleToggleGroup = (groupId: string) => {
+  // Join/leave a circle — optimistic (groups state + local joined-ids mirror),
+  // then a fire-and-forget write-bridge dispatch the ingest workflow commits.
+  const handleJoinToggle = (circleId: string, join: boolean) => {
     setGroups((prev) =>
       prev.map((g) => {
-        if (g.id === groupId) {
-          const isJoined = g.isJoined;
+        if (g.id === circleId) {
           return {
             ...g,
-            isJoined: !isJoined,
-            membersCount: isJoined ? g.membersCount - 1 : g.membersCount + 1,
+            isJoined: join,
+            membersCount: join ? g.membersCount + 1 : Math.max(0, g.membersCount - 1),
           };
         }
         return g;
       })
+    );
+    setLocalJoinedCircleIds((prev) => {
+      const next = join
+        ? Array.from(new Set([...prev, circleId]))
+        : prev.filter((id) => id !== circleId);
+      try {
+        window.localStorage.setItem(LOCAL_CIRCLES_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable — the session state still stands */
+      }
+      return next;
+    });
+    void (join ? dispatchCircleJoin(currentUser.id, circleId) : dispatchCircleLeave(currentUser.id, circleId)).then(
+      noteCircleDispatch(join ? 'join' : 'leave'),
+    );
+  };
+
+  // Propose a circle — optimistic local OdGroup (temporary cir-local- id; the
+  // server assigns the real id when the ingest workflow commits), then dispatch.
+  const handleProposeCircle = (draft: { name: string; description: string; specialtyTag?: string }) => {
+    const localId = `cir-local-${clientIdHex()}`;
+    const newGroup: OdGroup = {
+      id: localId,
+      name: draft.name,
+      description: draft.description,
+      membersCount: 1,
+      category: draft.specialtyTag ?? 'General',
+      coverImage:
+        'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=800&auto=format&fit=crop&q=80',
+      isJoined: true,
+      recentTopic: 'Welcoming founding members to this subspecialty community',
+      activeDiscussions: 0,
+      activeOnline: 0,
+      tags: draft.specialtyTag ? [draft.specialtyTag] : undefined,
+      channels: [
+        { id: `ch-${localId}-1`, name: 'general', description: 'General circle discussion', category: 'text' },
+        { id: `ch-${localId}-2`, name: 'clinical-polls', description: 'Community consensus polls', category: 'polls' },
+        { id: `ch-${localId}-3`, name: 'pinned-protocols', description: 'Pinned protocols and reference material', category: 'protocols' },
+      ],
+    };
+    setGroups((prev) => [newGroup, ...prev]);
+    void dispatchCircleCreate(currentUser.id, {
+      name: draft.name,
+      description: draft.description,
+      specialtyTag: draft.specialtyTag,
+    }).then(noteCircleDispatch('create'));
+  };
+
+  // Post a circle thread — optimistic row (the client th- id matches the DB row
+  // the ingest commits, so later reads merge cleanly), then dispatch.
+  const handlePostThread = (circleId: string, thread: { title: string; body: string; tags?: string[] }) => {
+    const threadId = `th-${clientIdHex()}`;
+    setCircleThreads((prev) => [
+      ...prev,
+      {
+        id: threadId,
+        circleId,
+        authorId: currentUser.id,
+        createdAt: new Date().toISOString(),
+        title: thread.title,
+        content: thread.body,
+        flair: 'Discussion',
+        flairColor: 'blue',
+        upvotes: 1,
+        userVote: 'up',
+        commentsCount: 0,
+      },
+    ]);
+    void dispatchThreadPost(currentUser.id, circleId, {
+      id: threadId,
+      title: thread.title,
+      body: thread.body,
+      tags: thread.tags,
+    }).then(noteCircleDispatch('thread'));
+  };
+
+  // Post a thread message — optimistic row + fire-and-forget dispatch.
+  const handlePostMessage = (threadId: string, body: string) => {
+    const messageId = `msg-${clientIdHex()}`;
+    setCircleMessages((prev) => [
+      ...prev,
+      {
+        id: messageId,
+        circleId: circleThreads.find((t) => t.id === threadId)?.circleId ?? '',
+        authorId: currentUser.id,
+        timestamp: 'Just now',
+        text: body,
+        reactions: [],
+      },
+    ]);
+    void dispatchCircleMessage(currentUser.id, threadId, { id: messageId, body }).then(
+      noteCircleDispatch('message'),
     );
   };
 
@@ -982,13 +1130,19 @@ export default function App() {
             <CirclesView
               groups={groups}
               currentUser={currentUser}
-              onJoinToggle={(groupId) => {
+              memberships={myCircleIds}
+          incomingThreads={circleThreads}
+          incomingMessages={circleMessages}
+          onProposeCircle={handleProposeCircle}
+              onJoinToggle={(circleId, join) => {
                 if (!isLoggedIn) {
                   setIsPopupLoginOpen(true);
                 } else {
-                  handleToggleGroup(groupId);
+                  handleJoinToggle(circleId, join);
                 }
               }}
+              onPostThread={handlePostThread}
+              onPostMessage={handlePostMessage}
               onViewDoctorProfile={handleViewDoctorProfile}
             />
           )}

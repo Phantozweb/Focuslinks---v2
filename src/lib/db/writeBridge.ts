@@ -51,7 +51,17 @@ export function dbWriteConfigured(): boolean {
 }
 
 /** All event types the DBv2 ingest workflow routes (see .github/workflows/db-ingest.yml). */
-export type DbEventType = 'registration' | 'profile_update' | 'analytics_event' | 'post_create' | 'post_delete';
+export type DbEventType =
+  | 'registration'
+  | 'profile_update'
+  | 'analytics_event'
+  | 'post_create'
+  | 'post_delete'
+  | 'circle_join'
+  | 'circle_leave'
+  | 'circle_create'
+  | 'thread_post'
+  | 'circle_message';
 
 /** Trigger the DB ingest workflow. Never throws — callers get a result. */
 async function dispatch(
@@ -149,4 +159,44 @@ export async function dispatchPostCreate(post: PostDispatch): Promise<DispatchRe
 
 export async function dispatchPostDelete(postId: string, authorId: string): Promise<DispatchResult> {
   return dispatch('post_delete', { postDelete: { postId, authorId } });
+}
+
+/* ------------------------------- circles ---------------------------------- */
+
+/**
+ * Subspecialty circles. `id` is always the acting user's id; circle ids in
+ * `circleJoin`/`circleLeave` are the DB-assigned grp- ids (optimistic local
+ * `cir-local-` ids are session-only and never dispatched). Thread and message
+ * ids are client-generated (`th-<12hex>` / `msg-<12hex>`) so the optimistic
+ * rows and the committed DB rows share one identity.
+ */
+export async function dispatchCircleJoin(id: string, circleId: string): Promise<DispatchResult> {
+  return dispatch('circle_join', { circleJoin: { id, circleId } });
+}
+
+export async function dispatchCircleLeave(id: string, circleId: string): Promise<DispatchResult> {
+  return dispatch('circle_leave', { circleLeave: { id, circleId } });
+}
+
+export async function dispatchCircleCreate(
+  id: string,
+  circle: { name: string; description: string; specialtyTag?: string },
+): Promise<DispatchResult> {
+  return dispatch('circle_create', { circleCreate: { id, circle } });
+}
+
+export async function dispatchThreadPost(
+  id: string,
+  circleId: string,
+  thread: { id: string; title: string; body: string; tags?: string[] },
+): Promise<DispatchResult> {
+  return dispatch('thread_post', { threadPost: { id, circleId, thread } });
+}
+
+export async function dispatchCircleMessage(
+  id: string,
+  threadId: string,
+  message: { id: string; body: string },
+): Promise<DispatchResult> {
+  return dispatch('circle_message', { circleMessage: { id, threadId, message } });
 }

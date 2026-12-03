@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, BarChart2, Plus } from 'lucide-react';
 import { OdGroup, DoctorProfile, CircleThread, CircleChatMessage, ClinicalEvent } from '../types';
 import { useCollection } from '../lib/db/useCollection';
-import { resolveMedia } from '../lib/db/client';
 import { createTransientProfile } from '../lib/db/hydrate';
 import { CirclesHub } from './circles/CirclesHub';
 import { CircleWorkspace } from './circles/CircleWorkspace';
@@ -13,27 +12,55 @@ import { EventsCalendarModal } from './circles/EventsCalendarModal';
 interface CirclesViewProps {
   groups: OdGroup[];
   currentUser: DoctorProfile;
-  onJoinToggle: (groupId: string) => void;
+  /** Ids of circles the current user has joined (from circles/memberships.json, wired in App). */
+  memberships?: string[];
+  /** Optional DB write bridge: `join` is the desired next joined state. */
+  onJoinToggle?: (circleId: string, join: boolean) => void;
+  /** Optional DB write bridge: persists a new thread to circles/threads.json. */
+  onPostThread?: (circleId: string, thread: { title: string; body: string; tags?: string[] }) => void;
+  /** Optional DB write bridge: persists a reply to a thread. */
+  onPostMessage?: (threadId: string, body: string) => void;
+  onProposeCircle?: (draft: { name: string; description: string; specialtyTag?: string }) => void;
+  /** Optimistic rows created locally before the DB round-trip (merged over collection data). */
+  incomingThreads?: Array<Omit<CircleThread, 'author'> & { authorId: string | null }>;
+  incomingMessages?: Array<Omit<CircleChatMessage, 'author'> & { authorId: string | null }>;
   onViewDoctorProfile: (doctorId: string) => void;
 }
 
 export const CirclesView: React.FC<CirclesViewProps> = ({
   groups,
   currentUser,
+  memberships,
   onJoinToggle,
+  onPostThread,
+  onPostMessage,
+  onProposeCircle,
+  incomingThreads,
+  incomingMessages,
   onViewDoctorProfile,
 }) => {
   // Navigation State: null = Circles & Communities Hub (Facebook Groups style), string = Nested Workspace (Discord style)
   const [activeCircleId, setActiveCircleId] = useState<string | null>(null);
 
-  // Join state lives in the App's `groups` array (single source of truth, mutated
-  // through onJoinToggle). Only circles proposed in this session stay local.
+  // Join state: when the `memberships` prop is provided (per-user
+  // circles/memberships.json) it is the single source of truth; otherwise fall
+  // back to each circle's `isJoined` flag plus session-local toggles.
+  const [localJoined, setLocalJoined] = useState<Record<string, boolean>>({});
   const [proposedGroups, setProposedGroups] = useState<OdGroup[]>([]);
-  const groupsList = React.useMemo(() => [...proposedGroups, ...groups], [proposedGroups, groups]);
+  const groupsList = React.useMemo(() => {
+    const withDerivedJoin = (g: OdGroup): OdGroup => {
+      const joined = memberships
+        ? memberships.includes(g.id)
+        : g.id in localJoined
+          ? localJoined[g.id]
+          : g.isJoined;
+      return joined === g.isJoined ? g : { ...g, isJoined: joined };
+    };
+    return [...proposedGroups, ...groups].map(withDerivedJoin);
+  }, [proposedGroups, groups, memberships, localJoined]);
   const [messages, setMessages] = useState<CircleChatMessage[]>([]);
   const [threads, setThreads] = useState<CircleThread[]>([]);
   const [events, setEvents] = useState<ClinicalEvent[]>([]);
-  const [roster, setRoster] = useState<DoctorProfile[]>([]);
 
   // Circle threads / messages / events load from FocusLinks-DBv2; author refs
   // hydrate against the live directory.
@@ -53,21 +80,21 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
       return { ...rest, author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor };
     };
 
-    if (memberRows.length) {
-      setRoster(
-        memberRows
-          .map((m) => ({
-            ...m,
-            avatar: resolveMedia(m.avatar) ?? m.avatar,
-            bannerImage: resolveMedia(m.bannerImage) ?? m.bannerImage,
-          }))
-          .filter((m) => m.id !== currentUser.id),
-      );
-    }
-    if (threadsFile.data) setThreads(threadsFile.data.threads.map(withAuthor));
-    if (messagesFile.data) setMessages(messagesFile.data.messages.map(withAuthor));
+    // Merge optimistic (pre-CI) rows over DB rows — DB is source of truth, dedupe by id.
+    const dbThreads = threadsFile.data?.threads ?? [];
+    const dbMessages = messagesFile.data?.messages ?? [];
+    const seenT = new Set<string>();
+    const mergedThreads = [...(incomingThreads ?? []), ...dbThreads].filter(
+      (t) => (seenT.has(t.id) ? false : (seenT.add(t.id), true)),
+    );
+    const seenM = new Set<string>();
+    const mergedMessages = [...(incomingMessages ?? []), ...dbMessages].filter(
+      (m) => (seenM.has(m.id) ? false : (seenM.add(m.id), true)),
+    );
+    setThreads(mergedThreads.map(withAuthor));
+    setMessages(mergedMessages.map(withAuthor));
     if (eventsFile.data) setEvents(eventsFile.data.events);
-  }, [directoryFile.data, threadsFile.data, messagesFile.data, eventsFile.data, currentUser.id]);
+  }, [directoryFile.data, threadsFile.data, messagesFile.data, eventsFile.data, currentUser.id, incomingThreads, incomingMessages]);
 
   // Modals state
   const [isProposeModalOpen, setIsProposeModalOpen] = useState(false);
@@ -108,9 +135,40 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
     );
   };
 
-  const handleToggleJoin = (groupId: string) => {
-    // App owns isJoined/membersCount — never keep a diverging local copy.
-    onJoinToggle(groupId);
+  const handleToggleJoin = (groupId: string, nextJoined: boolean) => {
+    if (onJoinToggle) {
+      // DB write bridge wired in App — it owns isJoined / memberships.json.
+      onJoinToggle(groupId, nextJoined);
+      return;
+    }
+    // No bridge: session-local toggle fallback so the UI stays honest.
+    setLocalJoined((prev) => ({ ...prev, [groupId]: nextJoined }));
+  };
+
+  const handlePostThread = (
+    circleId: string,
+    thread: { title: string; body: string; tags?: string[] }
+  ) => {
+    if (onPostThread) {
+      // DB write bridge wired in App — circles/threads.json is the source of truth.
+      onPostThread(circleId, thread);
+      return;
+    }
+    // No bridge: optimistic session-local thread so the composer still works.
+    const newThread: CircleThread = {
+      id: `ct-${Date.now()}`,
+      circleId,
+      author: currentUser,
+      createdAt: 'Just now',
+      title: thread.title,
+      content: thread.body,
+      flair: 'Discussion',
+      flairColor: 'blue',
+      upvotes: 1,
+      userVote: 'up',
+      commentsCount: 0,
+    };
+    setThreads((prev) => [newThread, ...prev]);
   };
 
   const handleSendMessage = (text: string, channelId?: string) => {
@@ -391,6 +449,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
         isOpen={isProposeModalOpen}
         onClose={() => setIsProposeModalOpen(false)}
         onSubmit={handleProposeCircleSubmit}
+        onProposeCircle={onProposeCircle}
       />
 
       {/* Events & Webinars Calendar Modal */}
@@ -437,7 +496,6 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
             <CircleWorkspace
               circle={activeCircle}
               currentUser={currentUser}
-              allDoctors={roster}
               messages={messages}
               threads={threads}
               onBackToHub={handleBackToHub}
@@ -445,6 +503,8 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
               onViewDoctorProfile={onViewDoctorProfile}
               onSendMessage={handleSendMessage}
               onSendVoiceNote={handleSendVoiceNote}
+              onPostThread={handlePostThread}
+              onPostMessage={onPostMessage}
               onVoteMessagePoll={handleVoteMessagePoll}
               onVoteThread={handleVoteThread}
               onReactMessage={handleReactMessage}

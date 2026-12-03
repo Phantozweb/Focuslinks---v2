@@ -25,7 +25,8 @@ interface CirclesHubProps {
   currentUser: DoctorProfile;
   events?: ClinicalEvent[];
   onSelectCircle: (circleId: string) => void;
-  onJoinToggle: (groupId: string) => void;
+  /** `join` is the desired next joined state (CirclesView routes it to the DB bridge or a local fallback). */
+  onJoinToggle: (circleId: string, join: boolean) => void;
   onOpenProposeModal: () => void;
   onOpenEventsCalendar: () => void;
   onToggleRegisterEvent?: (eventId: string) => void;
@@ -46,6 +47,9 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [criteriaSort, setCriteriaSort] = useState<'popular' | 'trending' | 'discussions' | 'joined'>('popular');
 
+  // `isOfficial` ships in circles.json but is not on the OdGroup TS type yet.
+  const isOfficialCircle = (g: OdGroup) => (g as OdGroup & { isOfficial?: boolean }).isOfficial === true;
+
   const categories = useMemo(() => {
     const cats = new Set(groups.map((g) => g.category));
     return ['All', ...Array.from(cats)];
@@ -62,7 +66,7 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
           group.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           group.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
           group.channelHandle?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          group.recentTopic.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (group.recentTopic ?? '').toLowerCase().includes(searchQuery.toLowerCase()) ||
           group.tags?.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
 
         return matchesCategory && matchesJoined && matchesSearch;
@@ -235,7 +239,8 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
         )}
       </div>
 
-      {/* Featured / Most Popular Spotlight Row */}
+      {/* Featured / Most Popular Spotlight Row (hidden while the DB has no circles) */}
+      {featuredCircles.length > 0 && (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -269,6 +274,12 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                   <span className="px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold border border-white/20">
                     {circle.category}
                   </span>
+                  {isOfficialCircle(circle) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-emerald-300 text-[11px] font-semibold border border-white/20">
+                      <ShieldCheck className="h-3 w-3" />
+                      Official
+                    </span>
+                  )}
                 </div>
                 <div className="absolute top-3 right-3">
                   {circle.activeOnline ? (
@@ -334,6 +345,7 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
           ))}
         </div>
       </div>
+      )}
 
       {/* Discovery & Search / Filter Controls (Facebook Groups style) */}
       <div className="space-y-4 pt-2">
@@ -441,7 +453,26 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
         </div>
 
         {/* Communities Grid - Facebook Groups Style Cards */}
-        {filteredAndSortedGroups.length > 0 ? (
+        {groups.length === 0 ? (
+          <div className="text-center py-16 px-4 bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 space-y-3">
+            <div className="h-12 w-12 mx-auto rounded-2xl bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-400">
+              <Plus className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-bold text-neutral-900 dark:text-white">
+              No circles yet — propose the first one
+            </h3>
+            <p className="text-xs text-neutral-500 max-w-sm mx-auto">
+              This community space is empty right now. Propose a subspecialty circle and it will appear here for the whole network.
+            </p>
+            <button
+              onClick={onOpenProposeModal}
+              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500 transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Propose a Circle</span>
+            </button>
+          </div>
+        ) : filteredAndSortedGroups.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
             {filteredAndSortedGroups.map((group) => {
               return (
@@ -464,6 +495,12 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                       <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-semibold border border-white/20">
                         {group.category}
                       </span>
+                      {isOfficialCircle(group) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/60 backdrop-blur-md text-emerald-300 text-xs font-semibold border border-white/20">
+                          <ShieldCheck className="h-3 w-3" />
+                          Official
+                        </span>
+                      )}
                     </div>
 
                     <div className="absolute top-3 right-3 flex items-center gap-1.5">
@@ -492,15 +529,21 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                       {group.description}
                     </p>
 
-                    {/* Recent Topic / Case Box */}
+                    {/* Recent Topic / Case Box (honest: circles may have no discussions yet) */}
                     <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-700/50 space-y-1">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                        <MessageSquare className="h-3 w-3 text-blue-500" />
+                        <MessageSquare className={`h-3 w-3 ${group.recentTopic ? 'text-blue-500' : 'text-neutral-400'}`} />
                         <span>Recent Active Topic:</span>
                       </div>
-                      <p className="text-xs text-neutral-800 dark:text-neutral-200 font-medium line-clamp-1 italic">
-                        "{group.recentTopic}"
-                      </p>
+                      {group.recentTopic ? (
+                        <p className="text-xs text-neutral-800 dark:text-neutral-200 font-medium line-clamp-1 italic">
+                          "{group.recentTopic}"
+                        </p>
+                      ) : (
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400 font-medium line-clamp-1 italic">
+                          No discussions yet — be the first to start one.
+                        </p>
+                      )}
                     </div>
 
                     {/* Available Channels Preview */}
@@ -542,7 +585,7 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            onJoinToggle(group.id);
+                            onJoinToggle(group.id, !group.isJoined);
                           }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                             group.isJoined
@@ -550,7 +593,7 @@ export const CirclesHub: React.FC<CirclesHubProps> = ({
                               : 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 hover:bg-neutral-800'
                           }`}
                         >
-                          {group.isJoined ? 'Joined ✓' : '+ Join'}
+                          {group.isJoined ? 'Leave' : '+ Join'}
                         </button>
 
                         <button

@@ -48,14 +48,18 @@ import {
 interface CircleWorkspaceProps {
   circle: OdGroup;
   currentUser: DoctorProfile;
-  allDoctors: DoctorProfile[];
   messages: CircleChatMessage[];
   threads: CircleThread[];
   onBackToHub: () => void;
-  onJoinToggle: (groupId: string) => void;
+  /** `join` is the desired next joined state (CirclesView routes it to the DB bridge or a local fallback). */
+  onJoinToggle: (circleId: string, join: boolean) => void;
   onViewDoctorProfile?: (doctorId: string) => void;
   onSendMessage: (text: string, channelId?: string) => void;
   onSendVoiceNote: (duration: string, channelId?: string) => void;
+  /** Optional DB write bridge: persists a new thread for this circle. */
+  onPostThread?: (circleId: string, thread: { title: string; body: string; tags?: string[] }) => void;
+  /** Optional DB write bridge: persists a reply to a thread. */
+  onPostMessage?: (threadId: string, body: string) => void;
   onVoteMessagePoll: (msgId: string, optionId: string) => void;
   onVoteThread: (threadId: string, direction: 'up' | 'down') => void;
   onReactMessage: (msgId: string, emoji: string) => void;
@@ -65,7 +69,6 @@ interface CircleWorkspaceProps {
 export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
   circle,
   currentUser,
-  allDoctors,
   messages,
   threads,
   onBackToHub,
@@ -73,6 +76,8 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
   onViewDoctorProfile,
   onSendMessage,
   onSendVoiceNote,
+  onPostThread,
+  onPostMessage,
   onVoteMessagePoll,
   onVoteThread,
   onReactMessage,
@@ -131,6 +136,19 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '1.5x' | '2x'>('1x');
 
+  // Thread composer ("Start a discussion" in Grand Rounds)
+  const [showThreadComposer, setShowThreadComposer] = useState(false);
+  const [threadTitle, setThreadTitle] = useState('');
+  const [threadBody, setThreadBody] = useState('');
+  const [threadTags, setThreadTags] = useState('');
+
+  // Per-thread reply composer (DB bridge via onPostMessage, session-local fallback)
+  const [replyToThreadId, setReplyToThreadId] = useState<string | null>(null);
+  const [replyBody, setReplyBody] = useState('');
+  const [threadReplies, setThreadReplies] = useState<
+    Record<string, Array<{ id: string; body: string; createdAt: string }>>
+  >({});
+
   // Timer for voice note simulation
   useEffect(() => {
     let interval: number | undefined;
@@ -175,6 +193,38 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
     const duration = `0:${recordingSeconds < 10 ? '0' : ''}${recordingSeconds}`;
     onSendVoiceNote(duration, activeChannel.id);
     setRecordingSeconds(0);
+  };
+
+  const handleThreadSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!threadTitle.trim() || !threadBody.trim()) return;
+    const tags = threadTags.split(',').map((t) => t.trim()).filter(Boolean);
+    onPostThread?.(circle.id, {
+      title: threadTitle.trim(),
+      body: threadBody.trim(),
+      ...(tags.length ? { tags } : {}),
+    });
+    setThreadTitle('');
+    setThreadBody('');
+    setThreadTags('');
+    setShowThreadComposer(false);
+  };
+
+  const handleReplySubmit = (threadId: string) => {
+    const body = replyBody.trim();
+    if (!body) return;
+    if (onPostMessage) {
+      // DB write bridge wired in App — messages.json is the source of truth.
+      onPostMessage(threadId, body);
+    } else {
+      // No bridge yet: keep the reply session-local and render it honestly.
+      setThreadReplies((prev) => ({
+        ...prev,
+        [threadId]: [...(prev[threadId] ?? []), { id: `tr-${Date.now()}`, body, createdAt: 'Just now' }],
+      }));
+    }
+    setReplyBody('');
+    setReplyToThreadId(null);
   };
 
   const handleDownloadProtocol = (title: string) => {
@@ -341,14 +391,14 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
           </button>
 
           <button
-            onClick={() => onJoinToggle(circle.id)}
+            onClick={() => onJoinToggle(circle.id, !circle.isJoined)}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               circle.isJoined
                 ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200'
                 : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
             }`}
           >
-            {circle.isJoined ? 'Joined ✓' : '+ Join Community'}
+            {circle.isJoined ? 'Leave' : '+ Join Community'}
           </button>
 
           <button
@@ -664,15 +714,111 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                       )}
                     </div>
                   ))}
+
+                {circleMessages.filter((m) => m.poll).length === 0 && (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-8">
+                    No polls yet — create the first clinical decision poll for this circle.
+                  </p>
+                )}
               </div>
             )}
 
             {/* VIEW C: Grand Rounds Case Debates */}
             {activeChannel.category === 'grand-rounds' && (
               <div className="space-y-4">
-                <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider block">
-                  Threaded Case Consults & Differential Discussions
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider">
+                    Threaded Case Consults & Differential Discussions
+                  </span>
+                  <button
+                    onClick={() => setShowThreadComposer((prev) => !prev)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shadow-sm shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Start a discussion</span>
+                  </button>
+                </div>
+
+                {/* New discussion composer — routes through the onPostThread DB bridge */}
+                {showThreadComposer && (
+                  <form
+                    onSubmit={handleThreadSubmit}
+                    className="p-4 rounded-2xl bg-white dark:bg-neutral-800/90 border border-blue-200 dark:border-blue-900/60 shadow-sm space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5 text-blue-500" />
+                        <span>Start a new discussion</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowThreadComposer(false)}
+                        className="p-1 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={threadTitle}
+                      onChange={(e) => setThreadTitle(e.target.value)}
+                      placeholder="Discussion title (e.g., Post-PKP scleral fit: vault collapse at 2 weeks)"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                    <textarea
+                      rows={4}
+                      value={threadBody}
+                      onChange={(e) => setThreadBody(e.target.value)}
+                      placeholder="Share the de-identified case details, findings and your question..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 resize-none"
+                    />
+                    <input
+                      type="text"
+                      value={threadTags}
+                      onChange={(e) => setThreadTags(e.target.value)}
+                      placeholder="Tags, comma-separated (optional) — e.g., Sclerals, Keratoconus"
+                      className="w-full px-3.5 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-[11px] text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowThreadComposer(false)}
+                        className="px-3.5 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 text-xs font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!threadTitle.trim() || !threadBody.trim()}
+                        className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold shadow-sm cursor-pointer transition-all"
+                      >
+                        Publish Discussion
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Honest empty state when this circle has no threads in the DB yet */}
+                {circleThreads.length === 0 && !showThreadComposer && (
+                  <div className="text-center py-14 px-4 rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 space-y-3">
+                    <div className="h-12 w-12 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                      <MessageSquare className="h-6 w-6" />
+                    </div>
+                    <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                      Start the first discussion
+                    </h3>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto">
+                      No discussions have been posted in this circle yet. Open the first de-identified case or question for your peers.
+                    </p>
+                    <button
+                      onClick={() => setShowThreadComposer(true)}
+                      className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-colors cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Start the first discussion</span>
+                    </button>
+                  </div>
+                )}
 
                 {circleThreads.map((thread) => {
                   const hasUpvoted = thread.userVote === 'up';
@@ -766,6 +912,76 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                           <span>{thread.commentsCount} Peer Responses</span>
                         </div>
                       </div>
+
+                      {/* Replies persisted via the onPostMessage bridge; without the
+                          bridge they stay session-local and are labelled honestly. */}
+                      {(threadReplies[thread.id]?.length ?? 0) > 0 && (
+                        <div className="space-y-1.5">
+                          {threadReplies[thread.id].map((reply) => (
+                            <div
+                              key={reply.id}
+                              className="p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-100 dark:border-neutral-700/50"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-neutral-900 dark:text-white">
+                                  {currentUser.name}
+                                </span>
+                                <span className="text-[10px] text-neutral-400">{reply.createdAt}</span>
+                              </div>
+                              <p className="text-xs text-neutral-700 dark:text-neutral-300 mt-0.5 leading-relaxed">
+                                {reply.body}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {replyToThreadId === thread.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleReplySubmit(thread.id);
+                          }}
+                          className="flex items-center gap-2 pt-1"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={replyBody}
+                            onChange={(e) => setReplyBody(e.target.value)}
+                            placeholder={`Reply to ${thread.author.name}...`}
+                            className="flex-1 px-3 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 border border-transparent focus:border-blue-500 focus:bg-white dark:focus:bg-neutral-900 focus:outline-none transition-all"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!replyBody.trim()}
+                            className="p-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white cursor-pointer transition-all shrink-0"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyToThreadId(null);
+                              setReplyBody('');
+                            }}
+                            className="p-2 rounded-xl text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 cursor-pointer shrink-0"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setReplyToThreadId(thread.id);
+                            setReplyBody('');
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer w-fit"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          <span>Reply</span>
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -847,6 +1063,12 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                       </div>
                     );
                   })}
+
+                {circleMessages.filter((m) => m.voiceNote).length === 0 && (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-8">
+                    No voice pearls yet — record the first chairside audio note with the mic below.
+                  </p>
+                )}
               </div>
             )}
 
@@ -858,6 +1080,12 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
                   <span>Peer-to-peer consult encryption • HIPAA De-identified</span>
                 </div>
+
+                {circleMessages.length === 0 && (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-8">
+                    No messages in this channel yet — start the conversation below.
+                  </p>
+                )}
 
                 {circleMessages.map((msg) => {
                   const isAuthor = msg.author.id === currentUser.id;
@@ -1084,68 +1312,22 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                 ) : null}
               </div>
 
-              {/* Online Doctors List */}
-              <div className="space-y-3">
-                <span className="px-2 text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
-                  Online Members & Fellows
-                </span>
-
-                <div className="space-y-1">
-                  {allDoctors.slice(0, 5).map((doc) => (
-                    <div
-                      key={doc.id}
-                      onClick={() => onViewDoctorProfile && onViewDoctorProfile(doc.id)}
-                      className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-2.5 cursor-pointer transition-colors group"
-                    >
-                      <div className="relative shrink-0">
-                        <img
-                          src={doc.avatar}
-                          alt={doc.name}
-                          className="h-8 w-8 rounded-full object-cover group-hover:ring-2 group-hover:ring-blue-500"
-                        />
-                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-neutral-900" />
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-neutral-900 dark:text-white truncate group-hover:text-blue-500 transition-colors">
-                          {doc.name}
-                        </p>
-                        <p className="text-[10px] text-neutral-400 truncate">
-                          {doc.credentials} • {doc.subspecialtyCategory}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+              {/* Honest roster summary — the platform DB does not expose a member
+                  list yet, so only real counts are shown (no invented people). */}
+              <div className="text-center py-8 px-3 rounded-2xl border border-dashed border-neutral-200 dark:border-neutral-700 space-y-2">
+                <div className="h-12 w-12 mx-auto rounded-2xl bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-400">
+                  <Users className="h-6 w-6" />
                 </div>
-
-                {/* Offline Section */}
-                <span className="px-2 text-[10px] font-bold text-neutral-400 uppercase tracking-wider block pt-2">
-                  Offline Members ({(circle.membersCount - (circle.activeOnline ?? 0)).toLocaleString()})
-                </span>
-
-                <div className="space-y-1">
-                  {allDoctors.slice(5, 7).map((doc) => (
-                    <div
-                      key={doc.id}
-                      onClick={() => onViewDoctorProfile && onViewDoctorProfile(doc.id)}
-                      className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-2.5 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
-                    >
-                      <img
-                        src={doc.avatar}
-                        alt={doc.name}
-                        className="h-7 w-7 rounded-full object-cover grayscale"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-neutral-800 dark:text-neutral-200 truncate">
-                          {doc.name}
-                        </p>
-                        <p className="text-[10px] text-neutral-400 truncate">
-                          {doc.credentials}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <h4 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                  {circle.membersCount === 0
+                    ? 'New circle'
+                    : `${circle.membersCount.toLocaleString()} members`}
+                </h4>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {circle.membersCount === 0
+                    ? 'No members have joined yet — be the very first to join this circle.'
+                    : 'The member roster is private; only the live membership count is shown.'}
+                </p>
               </div>
             </div>
 
