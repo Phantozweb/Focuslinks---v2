@@ -36,8 +36,10 @@ const MAX_BATCH = 50;
 const DEDUP_WINDOW_MS = 10 * 60 * 1000;
 /** After an 'unconfigured' bridge result, wait this long before retrying. */
 const UNCONFIGURED_BACKOFF_MS = 5 * 60 * 1000;
-/** Profile ids: seeded kebab ids ('doc-marcus-chen') and registered hex ids ('doc-<8hex>'). */
-const PROFILE_ID_RE = /^doc-[a-z0-9][a-z0-9-]{2,}$/;
+/** Profile ids the DB ingest gate accepts — tools/ingest-analytics.js requires
+ *  `doc-<8 hex>` (registered users). Kebab seed ids fail the whole CI batch
+ *  (every event in that dispatch is lost), so they are never queued. */
+const PROFILE_ID_RE = /^doc-[0-9a-f]{8}$/;
 
 /* ------------------------------ queue store ------------------------------- */
 
@@ -45,14 +47,28 @@ const PROFILE_ID_RE = /^doc-[a-z0-9][a-z0-9-]{2,}$/;
 // through on every mutation so a reload always finds a consistent queue.
 let queueCache: AnalyticsEvent[] | null = null;
 
+const METRIC_VALUES: readonly AnalyticsMetric[] = [
+  'profileViews',
+  'postViews',
+  'searchAppearances',
+  'engagements',
+];
+
 function isEvent(value: unknown): value is AnalyticsEvent {
   if (!value || typeof value !== 'object') return false;
   const e = value as AnalyticsEvent;
+  // Shape must match the ingest gate exactly (doc-<8hex> id, YYYY-MM-DD day,
+  // known metric, integer delta 1–5): a malformed event fails the whole CI
+  // batch, so corrupt localStorage entries are filtered out here (self-heal).
   return (
     typeof e.id === 'string' &&
+    PROFILE_ID_RE.test(e.id) &&
     typeof e.day === 'string' &&
-    typeof e.metric === 'string' &&
-    typeof e.delta === 'number'
+    /^\d{4}-\d{2}-\d{2}$/.test(e.day) &&
+    METRIC_VALUES.includes(e.metric) &&
+    Number.isInteger(e.delta) &&
+    e.delta >= 1 &&
+    e.delta <= 5
   );
 }
 
@@ -110,6 +126,13 @@ function markEnqueued(targetId: string, metric: AnalyticsMetric): void {
     for (const [key, at] of recentEnqueues) {
       if (at <= cutoff) recentEnqueues.delete(key);
     }
+    // Burst inside the window: drop oldest (insertion order) so the map
+    // stays bounded even when nothing has expired yet.
+    while (recentEnqueues.size > 1024) {
+      const oldest = recentEnqueues.keys().next().value;
+      if (oldest === undefined) break;
+      recentEnqueues.delete(oldest);
+    }
   }
   recentEnqueues.set(dedupKey(targetId, metric), Date.now());
 }
@@ -161,11 +184,24 @@ let flushing = false;
  * queue and backs off for 5 minutes; 'failed' keeps the queue for the next
  * attempt. Never throws; re-entrant calls are ignored while a flush runs.
  */
+/** Drop queued events whose day is older than yesterday — the ingest gate
+ *  accepts today ±1 day only, so they would fail the whole CI batch. */
+function purgeUnflushableDays(): void {
+  const minDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const queue = loadQueue();
+  const kept = queue.filter((e) => e.day >= minDay);
+  if (kept.length !== queue.length) {
+    queueCache = kept;
+    persistQueue();
+  }
+}
+
 export async function flushAnalytics(): Promise<void> {
   if (flushing) return;
   if (Date.now() - lastUnconfiguredAt < UNCONFIGURED_BACKOFF_MS) return;
   flushing = true;
   try {
+    purgeUnflushableDays();
     let batch = loadQueue().slice(0, MAX_BATCH);
     while (batch.length > 0) {
       const result = await dispatchAnalyticsEvents(batch);

@@ -59,6 +59,9 @@ const normalizeUrl = (v?: string): string | undefined => {
   if (!t) return undefined;
   if (/^https:\/\//i.test(t)) return t;
   if (/^http:\/\//i.test(t)) return `https://${t.slice(7)}`;
+  // Non-web schemes (data:, blob:, mailto:) must not get a fake https://
+  // prefix — that would corrupt the value into "https://data:…".
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return undefined;
   return `https://${t}`;
 };
 
@@ -907,7 +910,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       <input
                         type="checkbox"
                         checked={exp.isCurrent}
-                        onChange={(e) => updateExperience(exp.id, { isCurrent: e.target.checked })}
+                        onChange={(e) =>
+                          // A current role has no end date — clear it so
+                          // "isCurrent: true" never ships with a stale endDate.
+                          updateExperience(exp.id, {
+                            isCurrent: e.target.checked,
+                            endDate: e.target.checked ? '' : exp.endDate,
+                          })
+                        }
                         className="rounded text-blue-600 focus:ring-blue-500 h-4 w-4"
                       />
                       Currently in this role

@@ -58,6 +58,7 @@ function formatDayLabel(day?: string): string {
 
 /** Relative timestamp for the record's updatedAt, falling back to a date. */
 function formatUpdated(iso: string): string {
+  if (!iso) return '—'; // malformed record: updatedAt can be missing
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return iso;
   const mins = Math.floor((Date.now() - then) / 60_000);
@@ -83,7 +84,8 @@ function buildChartSeries(
   if (!record) return [];
   let daily: { day: string; value: number }[];
   if (timeRange === 'all') {
-    daily = Object.keys(record.days)
+    // record.days can be missing on a malformed/stale DB file.
+    daily = Object.keys(record.days ?? {})
       .sort()
       .map((day) => ({ day, value: record.days[day]?.[metric] ?? 0 }));
   } else {
@@ -127,7 +129,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     if (!record) return out;
     if (timeRange === 'all') {
       METRIC_KEYS.forEach((k) => {
-        out[k] = record.totals[k];
+        // Optional chain: a malformed DB record must not crash toLocaleString.
+        out[k] = record.totals?.[k] ?? 0;
       });
       return out;
     }
@@ -145,7 +148,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const selectedMetricLabel = METRICS.find((m) => m.key === metric)?.label ?? metric;
 
   // Honest empty state: no record yet, or a record whose totals are all zero.
-  const isEmpty = !loading && (!record || METRIC_KEYS.every((k) => record.totals[k] === 0));
+  // Missing totals object / missing metric keys count as zero, not a crash.
+  const isEmpty =
+    !loading &&
+    (!record || !record.totals || METRIC_KEYS.every((k) => (record.totals[k] ?? 0) === 0));
 
   const stats = [
     {

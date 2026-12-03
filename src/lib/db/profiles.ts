@@ -84,32 +84,69 @@ export const EDITABLE_PROFILE_FIELDS = [
 
 export type EditableProfileField = (typeof EDITABLE_PROFILE_FIELDS)[number];
 
+/**
+ * CI bounds (tools/ingest-profile.js): control characters — including the
+ * newlines a textarea produces — and over-length strings fail the WHOLE
+ * ingest, so every dispatched scalar is flattened, trimmed and clamped.
+ */
+const PATCH_SCALAR_MAX: Record<string, number> = {
+  displayName: 60, credentials: 80, headline: 140, about: 3000,
+  currentRole: 120, clinicName: 120, location: 120, cityState: 120,
+  licenseNumber: 40, licenseState: 40, npiNumber: 20,
+};
+
+const ciSafeScalar = (field: string, v: string): string =>
+  v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, PATCH_SCALAR_MAX[field] ?? 120);
+
+/** about/headline keep newlines (the CI gate allows them there) but strip other control chars. */
+const ciSafeMultiline = (v: string, max: number): string =>
+  v.replace(/\r\n/g, '\n').replace(/[\u0000-\u001f\u007f]/g, (c) => (c === '\n' ? '\n' : ' ')).trim().slice(0, max);
+
+/** Clamp list to the CI ≤30 bound and sanitize item string fields (≤400 chars). */
+const ciSafeList = <T>(items: T[]): T[] =>
+  items.slice(0, 30).map((item) =>
+    Object.fromEntries(
+      Object.entries(item as Record<string, unknown>).map(([k, v]) => [
+        k,
+        typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 400) : v,
+      ]),
+    ),
+  ) as T[];
+
 /** Extract only whitelisted, DB-shaped fields from a DoctorProfile for dispatch. */
 export function profilePatchFromDoctorProfile(profile: DoctorProfile): Partial<ProfileRecord> {
-  return {
-    displayName: profile.name,
+  const patch: Partial<ProfileRecord> = {
+    displayName: ciSafeScalar('displayName', profile.name),
     roleId: profile.profession ?? null,
     membershipId: profile.membershipId ?? null,
-    avatar: profile.avatar || null,
-    bannerImage: profile.bannerImage || null,
-    credentials: profile.credentials ?? '',
-    headline: profile.headline ?? '',
-    about: profile.about ?? '',
-    currentRole: profile.currentRole ?? '',
-    clinicName: profile.clinicName ?? '',
-    location: profile.location ?? '',
-    cityState: profile.cityState ?? '',
-    licenseNumber: profile.licenseNumber ?? '',
-    licenseState: profile.licenseState ?? '',
-    npiNumber: profile.npiNumber ?? '',
-    openTo: profile.openTo,
-    clinicalSpecialties: profile.clinicalSpecialties,
-    experiences: profile.experiences,
-    education: profile.education,
-    certifications: profile.certifications,
-    diagnosticTechnologies: profile.diagnosticTechnologies,
-    publications: profile.publications,
+    // The ingest tool requires an https URL or null — ''/data:/relative refs
+    // would fail the CI run outright.
+    avatar: profile.avatar && /^https:\/\//i.test(profile.avatar) ? profile.avatar : null,
+    bannerImage: profile.bannerImage && /^https:\/\//i.test(profile.bannerImage) ? profile.bannerImage : null,
+    credentials: ciSafeScalar('credentials', profile.credentials ?? ''),
+    headline: ciSafeMultiline(profile.headline ?? '', 140),
+    about: ciSafeMultiline(profile.about ?? '', 3000),
+    currentRole: ciSafeScalar('currentRole', profile.currentRole ?? ''),
+    clinicName: ciSafeScalar('clinicName', profile.clinicName ?? ''),
+    location: ciSafeScalar('location', profile.location ?? ''),
+    cityState: ciSafeScalar('cityState', profile.cityState ?? ''),
+    licenseNumber: ciSafeScalar('licenseNumber', profile.licenseNumber ?? ''),
+    licenseState: ciSafeScalar('licenseState', profile.licenseState ?? ''),
+    npiNumber: ciSafeScalar('npiNumber', profile.npiNumber ?? ''),
+    openTo: profile.openTo ?? { referrals: false, consulting: false, clinicalTrials: false, locumTenens: false },
+    clinicalSpecialties: ciSafeList(profile.clinicalSpecialties ?? []),
+    experiences: ciSafeList(profile.experiences ?? []),
+    education: ciSafeList(profile.education ?? []),
+    certifications: ciSafeList(profile.certifications ?? []),
+    diagnosticTechnologies: ciSafeList(profile.diagnosticTechnologies ?? []),
+    publications: ciSafeList(profile.publications ?? []),
   };
+  // A membership id outside the FL-####-OD shape fails the whole ingest —
+  // omit the key so the DB record keeps its existing value instead.
+  if (patch.membershipId && !/^FL-\d{4,5}-OD$/.test(patch.membershipId)) {
+    delete patch.membershipId;
+  }
+  return patch;
 }
 
 /**

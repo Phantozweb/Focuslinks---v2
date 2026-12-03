@@ -40,16 +40,28 @@ export interface RegistrationDispatch {
 
 export type DispatchResult = 'dispatched' | 'unconfigured' | 'failed';
 
+/** PAT with surrounding whitespace tolerated (copied from GitHub settings). */
+function writeToken(): string | null {
+  const token = typeof WRITE_TOKEN === 'string' ? WRITE_TOKEN.trim() : '';
+  return token.length > 0 ? token : null;
+}
+
 export function dbWriteConfigured(): boolean {
-  return typeof WRITE_TOKEN === 'string' && WRITE_TOKEN.length > 0;
+  return writeToken() !== null;
 }
 
 /** All event types the DBv2 ingest workflow routes (see .github/workflows/db-ingest.yml). */
 export type DbEventType = 'registration' | 'profile_update' | 'analytics_event' | 'post_create' | 'post_delete';
 
 /** Trigger the DB ingest workflow. Never throws — callers get a result. */
-async function dispatch(eventType: DbEventType, payload: Record<string, unknown>): Promise<DispatchResult> {
-  if (!dbWriteConfigured()) return 'unconfigured';
+async function dispatch(
+  eventType: DbEventType,
+  payload: Record<string, unknown>,
+  /** keepalive lets pagehide-triggered flushes survive tab unload. */
+  options: { keepalive?: boolean } = {},
+): Promise<DispatchResult> {
+  const token = writeToken();
+  if (!token) return 'unconfigured';
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
   try {
@@ -57,7 +69,7 @@ async function dispatch(eventType: DbEventType, payload: Record<string, unknown>
       method: 'POST',
       headers: {
         Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${WRITE_TOKEN}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         'X-GitHub-Api-Version': '2022-11-28',
       },
@@ -66,6 +78,7 @@ async function dispatch(eventType: DbEventType, payload: Record<string, unknown>
         client_payload: { v: 1, source: 'focuslinks-web', ...payload },
       }),
       signal: controller.signal,
+      keepalive: options.keepalive === true,
     });
     // 204 = dispatch accepted. Anything else (bad token, rate limit, repo
     // moved) is reported so callers can fall back.
@@ -110,7 +123,9 @@ export async function dispatchAnalyticsEvents(
   events: AnalyticsDispatchEvent[],
 ): Promise<DispatchResult> {
   if (events.length === 0) return 'dispatched';
-  return dispatch('analytics_event', { analyticsEvents: events });
+  // keepalive: the flush loop also fires on pagehide — batches are ≤50 small
+  // events, far under the 64 KB keepalive body cap.
+  return dispatch('analytics_event', { analyticsEvents: events }, { keepalive: true });
 }
 
 /* -------------------------------- posts ----------------------------------- */

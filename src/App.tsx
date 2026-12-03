@@ -422,8 +422,13 @@ export default function App() {
 
   // Publish New Post / Case / Poll / Article / Pearl
   const handleCreatePost = (postData: Partial<ClinicalPost>) => {
+    // Client-side id (post-<12 hex>, accepted by the ingest gate) keeps the
+    // optimistic row and the DB row identical so deletes target the right id.
+    const newPostId = `post-${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('')}`;
     const newPost: ClinicalPost = {
-      id: `post-${Date.now()}`,
+      id: newPostId,
       author: currentUser,
       createdAt: 'Just now',
       content: postData.content || '',
@@ -447,14 +452,17 @@ export default function App() {
 
     setPosts((prev) => [newPost, ...prev]);
     // Write-bridge dispatch — fire-and-forget; the ingest workflow commits.
+    // The ingest tool only accepts https image URLs and ≤8 tags of ≤30 chars,
+    // so local-only data: URLs and oversized tags are stripped from the payload.
     void dispatchPostCreate({
+      id: newPostId,
       authorId: currentUser.id,
       kind: dispatchKindForCard(newPost.cardCategory),
       pearlHeadline: newPost.pearlHeadline ?? null,
       title: newPost.articleMetadata?.title ?? null,
       content: newPost.content,
-      images: newPost.images,
-      tags: newPost.tags,
+      images: (newPost.images ?? []).filter((u) => /^https:\/\//i.test(u)),
+      tags: (newPost.tags ?? []).filter((t) => t.length <= 30).slice(0, 8),
       clinicalData: newPost.clinicalMetadata ?? null,
       createdAt: new Date().toISOString(),
     });
@@ -1052,7 +1060,10 @@ export default function App() {
               darkMode={darkMode}
               onToggleDarkMode={toggleDarkMode}
               onUpdateProfile={(updated) => {
-                setCurrentUser((prev) => ({ ...prev, ...updated }));
+                // SettingsView emits a FULL DoctorProfile — route it through
+                // the same DB-backed save path as the profile editor so the
+                // openTo toggles actually persist, not just repaint.
+                handleSaveProfile(updated);
               }}
             />
           )}

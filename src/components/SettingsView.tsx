@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Settings,
   Shield,
@@ -57,6 +57,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [notifyEndorsements, setNotifyEndorsements] = useState(true);
   const [notifyCeReminders, setNotifyCeReminders] = useState(true);
   const [isSavedToast, setIsSavedToast] = useState(false);
+
+  // Re-sync the toggles when the underlying profile changes (login,
+  // hydration merge) — otherwise they keep the first mount's snapshot.
+  useEffect(() => {
+    setOpenForReferrals(currentUser.openTo?.referrals ?? true);
+    setOpenForConsults(currentUser.openTo?.consulting ?? true);
+    setOpenForLocum(currentUser.openTo?.locumTenens ?? false);
+  }, [currentUser.openTo]);
 
   const handleSave = () => {
     // Persist the toggle state as part of the FULL updated profile so the

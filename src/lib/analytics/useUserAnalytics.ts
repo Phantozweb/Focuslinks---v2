@@ -16,26 +16,32 @@ export interface UseUserAnalyticsResult {
 }
 
 export function useUserAnalytics(profileId: string | null): UseUserAnalyticsResult {
-  const [path, setPath] = useState<string | null>(null);
+  // The resolved path is stored TOGETHER with the id it was computed for, so a
+  // profileId change can never surface the previous id's record while the new
+  // hash is still resolving (async race → stale record under the new id).
+  const [resolved, setResolved] = useState<{ id: string; path: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     if (!profileId) {
-      setPath(null);
+      setResolved(null);
       return;
     }
     analyticsCollectionPath(profileId).then((p) => {
-      if (!cancelled) setPath(p);
+      if (!cancelled) setResolved({ id: profileId, path: p });
     });
     return () => {
       cancelled = true;
     };
   }, [profileId]);
 
-  const state = useCollection<UserAnalyticsRecord>(path);
+  const activePath = resolved && resolved.id === profileId ? resolved.path : null;
+  const state = useCollection<UserAnalyticsRecord>(activePath);
 
-  if (!profileId || !path) {
-    return { record: null, loading: false, error: null };
+  if (!profileId || !activePath) {
+    // Path not resolved yet: keep loading true (when an id was given) so the
+    // UI doesn't flash the "no analytics yet" empty state during resolution.
+    return { record: null, loading: Boolean(profileId), error: null };
   }
   return { record: state.data, loading: state.loading, error: state.error };
 }
@@ -53,7 +59,8 @@ export function analyticsSeries(
   const now = new Date();
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(now.getTime() - i * 86_400_000).toISOString().slice(0, 10);
-    out.push({ day: d, value: record.days[d]?.[metric] ?? 0 });
+    // Optional chain: a malformed DB record (missing days) must not throw.
+    out.push({ day: d, value: record.days?.[d]?.[metric] ?? 0 });
   }
   return out;
 }
