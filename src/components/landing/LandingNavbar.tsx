@@ -158,7 +158,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/60 rounded-xl">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300">
-                {currentUser.membershipId || 'FL-29841-OD'}
+                {currentUser.membershipId || '—'}
               </span>
             </div>
           ) : (

@@ -12,15 +12,16 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
-import { WEBINARS, memberAvatar, type Webinar } from './communityData';
+import { useWebinars, useMemberAvatarMap, DbSkeleton, DbErrorNote } from './communityDb';
+import type { Webinar } from './communityData';
 
-const SpeakerStrip: React.FC<{ webinar: Webinar }> = ({ webinar }) => (
+const SpeakerStrip: React.FC<{ webinar: Webinar; avatarFor: (name: string) => string | undefined }> = ({ webinar, avatarFor }) => (
   <div className="flex items-center gap-2 flex-wrap">
     {webinar.speakers.map((sp, i) => (
       <div key={sp.name} className="flex items-center gap-2">
         {i > 0 && <span className="text-neutral-300 dark:text-neutral-700 text-xs">·</span>}
         <DoctorAvatar
-          src={memberAvatar(sp.name)}
+          src={avatarFor(sp.name)}
           alt={sp.name}
           profession={sp.profession}
           className="h-7 w-7 rounded-full"
@@ -37,6 +38,8 @@ const SpeakerStrip: React.FC<{ webinar: Webinar }> = ({ webinar }) => (
 );
 
 const WebinarsView: React.FC = () => {
+  const { webinars, loading, error } = useWebinars();
+  const { avatarFor } = useMemberAvatarMap();
   const [registeredIds, setRegisteredIds] = useState<Set<string>>(new Set(['wb-myopia26']));
 
   const toggleRegister = (id: string) => {
@@ -48,8 +51,15 @@ const WebinarsView: React.FC = () => {
     });
   };
 
-  const upcoming = WEBINARS.filter((w) => w.status === 'upcoming');
-  const past = WEBINARS.filter((w) => w.status === 'past');
+  const upcoming = webinars.filter((w) => w.status === 'upcoming');
+  const past = webinars.filter((w) => w.status === 'past');
+
+  if (loading) {
+    return <DbSkeleton rows={4} />;
+  }
+  if (error) {
+    return <DbErrorNote error={error} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -107,7 +117,7 @@ const WebinarsView: React.FC = () => {
                     </p>
 
                     <div className="mt-3">
-                      <SpeakerStrip webinar={w} />
+                      <SpeakerStrip webinar={w} avatarFor={avatarFor} />
                     </div>
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[10px] font-semibold text-neutral-400">
@@ -199,7 +209,7 @@ const WebinarsView: React.FC = () => {
                   {w.description}
                 </p>
                 <div className="mt-auto">
-                  <SpeakerStrip webinar={w} />
+                  <SpeakerStrip webinar={w} avatarFor={avatarFor} />
                 </div>
                 <button className="w-full py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-[11px] font-bold text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
                   Watch recording

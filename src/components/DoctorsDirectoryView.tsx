@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Search,
@@ -64,6 +64,37 @@ interface DoctorsDirectoryViewProps {
   onEditProfile?: () => void;
 }
 
+/**
+ * Per-user persisted connection store: { [userId]: connectedMemberId[] }.
+ * First-time users are seeded with a four-member demo set so the directory
+ * feels alive out of the box; every toggle afterwards reads and writes this
+ * store, so connections survive reloads per acting user.
+ */
+const CONNECTIONS_STORE_KEY = 'focuslinks-connections-v1';
+const DEMO_SEED_CONNECTIONS = ['doc-marcus-chen', 'doc-amara-thorne', 'doc-sarah-jenkins', 'doc-tariq-al-mansoor'];
+
+const readConnectionsStore = (): Record<string, string[]> => {
+  try {
+    const raw = localStorage.getItem(CONNECTIONS_STORE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeConnectionsStore = (store: Record<string, string[]>): void => {
+  try {
+    localStorage.setItem(CONNECTIONS_STORE_KEY, JSON.stringify(store));
+  } catch {
+    /* storage unavailable / private mode — best effort */
+  }
+};
+
+const loadConnectionsFor = (userId: string): Set<string> => {
+  const store = readConnectionsStore();
+  return new Set(store[userId] ?? DEMO_SEED_CONNECTIONS);
+};
+
 export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
   currentUser,
   allDoctors,
@@ -78,23 +109,29 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
 
   const [connectedDoctorIds, setConnectedDoctorIds] = useState<Set<string>>(
-    new Set(['doc-marcus-chen', 'doc-amara-thorne', 'doc-sarah-jenkins', 'doc-tariq-al-mansoor'])
+    () => loadConnectionsFor(currentUser.id)
   );
   const [consultModalDoctor, setConsultModalDoctor] = useState<DoctorProfile | null>(null);
   const [consultSent, setConsultSent] = useState(false);
   const [consultMessage, setConsultMessage] = useState('');
 
-  // Toggle connection state
+  // Re-seed when the acting user changes (shared device, different member login).
+  useEffect(() => {
+    setConnectedDoctorIds(loadConnectionsFor(currentUser.id));
+  }, [currentUser.id]);
+
+  // Toggle connection state (persisted per user through the store)
   const handleToggleConnect = (doctorId: string) => {
-    setConnectedDoctorIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(doctorId)) {
-        next.delete(doctorId);
-      } else {
-        next.add(doctorId);
-      }
-      return next;
-    });
+    const next = new Set(connectedDoctorIds);
+    if (next.has(doctorId)) {
+      next.delete(doctorId);
+    } else {
+      next.add(doctorId);
+    }
+    setConnectedDoctorIds(next);
+    const store = readConnectionsStore();
+    store[currentUser.id] = [...next];
+    writeConnectionsStore(store);
   };
 
   // Send quick clinical consult

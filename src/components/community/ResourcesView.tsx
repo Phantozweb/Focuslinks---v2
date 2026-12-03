@@ -11,10 +11,12 @@ import {
   ArrowRight
 } from 'lucide-react';
 import {
-  COMMUNITY_RESOURCES,
-  RESOURCE_COLLECTIONS,
-  type ResourceCollection
-} from './communityData';
+  useCommunityResources,
+  DbSkeleton,
+  DbErrorNote,
+  type ResourceCollectionCard,
+} from './communityDb';
+import type { ResourceCollection } from './communityData';
 
 const FORMAT_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
   PDF: FileText,
@@ -33,6 +35,7 @@ const KIND_STYLES: Record<string, string> = {
 };
 
 const ResourcesView: React.FC = () => {
+  const { resources, collections, loading, error } = useCommunityResources();
   const [collection, setCollection] = useState<ResourceCollection | 'All'>('All');
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set(['cr-deid']));
 
@@ -45,9 +48,16 @@ const ResourcesView: React.FC = () => {
     });
   };
 
-  const filtered = COMMUNITY_RESOURCES.filter(
+  const filtered = resources.filter(
     (r) => collection === 'All' || r.collection === collection
   );
+
+  if (loading) {
+    return <DbSkeleton rows={4} />;
+  }
+  if (error) {
+    return <DbErrorNote error={error} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -72,8 +82,8 @@ const ResourcesView: React.FC = () => {
 
       {/* Collections */}
       <div className="grid gap-3 sm:grid-cols-3">
-        {RESOURCE_COLLECTIONS.map((col) => {
-          const count = COMMUNITY_RESOURCES.filter((r) => r.collection === col.id).length;
+        {collections.map((col: ResourceCollectionCard) => {
+          const count = resources.filter((r) => r.collection === col.id).length;
           return (
             <button
               key={col.id}

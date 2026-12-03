@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, UserCheck, Eye, Sparkles, Stethoscope, ChevronRight, Share2, Heart } from 'lucide-react';
 import { ClinicalStory } from '../types';
+import { roleById } from '../data/ecosystem';
 
 interface StoryModalProps {
   story: ClinicalStory | null;
@@ -12,11 +13,24 @@ interface StoryModalProps {
 export const StoryModal: React.FC<StoryModalProps> = ({ story, onClose, onViewDoctorProfile }) => {
   const [liked, setLiked] = React.useState(false);
 
-  if (!story) return null;
+  // Reset the like state whenever the viewed story changes — otherwise the
+  // "applauded" state carries over between stories.
+  React.useEffect(() => {
+    setLiked(false);
+  }, [story?.id]);
+
+  // Verified chip label derives from the author's declared ecosystem role.
+  const authorRole = story?.author.profession ? roleById(story.author.profession) : undefined;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md">
+      {story && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.94 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -44,9 +58,11 @@ export const StoryModal: React.FC<StoryModalProps> = ({ story, onClose, onViewDo
                     {story.author.name}
                     <span className="text-xs font-normal text-emerald-600 dark:text-emerald-400">({story.author.credentials})</span>
                   </button>
-                  <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                    Verified OD
-                  </span>
+                  {authorRole && (
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      Verified {authorRole.short}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate max-w-xs">{story.author.clinicName}</p>
               </div>
@@ -155,7 +171,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({ story, onClose, onViewDo
             </button>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

@@ -275,7 +275,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">{currentUser.name}</p>
-                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono truncate">{currentUser.membershipId || 'FL-29841-OD'}</p>
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono truncate">{currentUser.membershipId || '—'}</p>
                 </div>
               </div>
               <button

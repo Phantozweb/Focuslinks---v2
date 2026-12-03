@@ -58,6 +58,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isSavedToast, setIsSavedToast] = useState(false);
 
   const handleSave = () => {
+    // Persist the toggle state through the profile-update callback.
+    onUpdateProfile?.({
+      openTo: {
+        ...currentUser.openTo,
+        referrals: openForReferrals,
+        consulting: openForConsults,
+        locumTenens: openForLocum,
+      },
+    });
     setIsSavedToast(true);
     setTimeout(() => setIsSavedToast(false), 3000);
   };
@@ -97,7 +106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Settings & Compliance
             </span>
             <span className="text-xs text-neutral-400 font-mono">
-              ID: {currentUser.membershipId || 'FL-29841-OD'}
+              ID: {currentUser.membershipId || '—'}
             </span>
             {professionRole && (
               <span
@@ -287,7 +296,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Sovereign Credential Verified
                   </p>
                   <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
-                    Membership ID: <span className="font-mono font-bold">{currentUser.membershipId || 'FL-29841-OD'}</span> • Status Active
+                    Membership ID: <span className="font-mono font-bold">{currentUser.membershipId || '—'}</span> • Status Active
                   </p>
                 </div>
               </div>

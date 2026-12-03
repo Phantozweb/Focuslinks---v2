@@ -14,7 +14,6 @@ import {
   FlaskConical,
   Sparkles
 } from 'lucide-react';
-import { CURRENT_USER, OTHER_DOCTORS } from '../../data/mockData';
 import type { EcosystemRoleId } from '../../data/ecosystem';
 
 /**
@@ -41,15 +40,6 @@ export interface CommunityMemberRef {
   name: string;
   credentials: string;
   profession: EcosystemRoleId;
-}
-
-const AVATAR_MAP: Record<string, string | undefined> = Object.fromEntries(
-  [CURRENT_USER, ...OTHER_DOCTORS].map((doc) => [doc.name, doc.avatar])
-);
-
-/** Resolve a roster avatar by exact member name; undefined → initials tile. */
-export function memberAvatar(name: string): string | undefined {
-  return AVATAR_MAP[name];
 }
 
 /* --------------------------------- academy ---------------------------------- */

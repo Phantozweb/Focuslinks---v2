@@ -42,7 +42,6 @@ interface ExploreViewProps {
 
 export interface ExplorePost {
   id: string;
-  rank?: number;
   badge?: string;
   badgeColor?: string;
   title: string;
@@ -58,8 +57,6 @@ export interface ExplorePost {
   };
   image?: string;
   aspectRatio?: 'tall' | 'square' | 'wide';
-  concordanceScore?: number;
-  peerCitations?: number;
   likes: number;
   commentsCount: number;
   diagnosis?: string;
@@ -117,266 +114,72 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     { id: 'rare', label: 'Rare Pathologies', icon: AlertTriangle },
   ];
 
-  // Unified Database of Clinical Posts (Imaging Cases + High-Yield Diagnostic Posts)
-  const unifiedExplorePosts: ExplorePost[] = useMemo(() => [
-    {
-      id: 'post-rank-1',
-      rank: 1,
-      badge: '#1 Top Ranked Case',
-      badgeColor: 'from-amber-500 to-rose-500',
-      title: 'Oculus Pentacam Belin/Ambrosio BAD-D Progression in 14yo',
-      modality: 'Pentacam HR Quad-Map',
-      specialty: 'Cornea & Ectasia',
-      specialtyColor: 'from-blue-600 to-indigo-600',
-      doctor: {
-        id: 'doc-lin',
-        name: 'Dr. Sarah Lin',
-        credentials: 'OD, FAAO',
-        role: 'Cornea Fellow',
-        avatar: 'https://images.unsplash.com/photo-1594824813583-0663678007a0?w=400&auto=format&fit=crop&q=80',
-      },
-      image: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=1000&auto=format&fit=crop&q=80',
-      aspectRatio: 'wide',
-      concordanceScore: 98,
-      peerCitations: 184,
-      likes: 312,
-      commentsCount: 67,
-      diagnosis: 'Early Ectasia with Posterior Elevation Shift',
-      differential: ['Forme Fruste Keratoconus', 'Pellucid Marginal Degeneration', 'Warpage from SCL'],
-      findings: 'Back elevation displays +18µm shift from best-fit sphere at the 4.5mm optical zone with ART-max ratio 2.85.',
-      chairsideTakeaway: 'Always cross-reference pachymetric progression index (PPI) with posterior elevation before refitting into standard soft toric lenses.',
-      tags: ['#CornealTopography', '#Keratoconus', '#PentacamHR'],
-      difficulty: 'Fellowship',
-    },
-    {
-      id: 'post-rank-2',
-      rank: 2,
-      badge: '#2 Most Cited Scan',
-      badgeColor: 'from-blue-600 to-indigo-600',
-      title: 'Optovue Solix AS-OCT Scleral Landing Zone Toricity Alignment',
-      modality: 'Optovue Solix AS-OCT',
-      specialty: 'Specialty Lenses',
-      specialtyColor: 'from-indigo-600 to-purple-600',
-      doctor: {
-        id: 'doc-vance',
-        name: 'Dr. Marcus Vance',
-        credentials: 'OD, FSLS, FAAO',
-        role: 'Specialty Contact Lens Lead',
-        avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
-      },
-      image: 'https://images.unsplash.com/photo-1583912267670-6575ad472688?w=1000&auto=format&fit=crop&q=80',
-      aspectRatio: 'tall',
-      concordanceScore: 96,
-      peerCitations: 142,
-      likes: 245,
-      commentsCount: 42,
-      diagnosis: 'Quadrant-Specific Scleral Asymmetry Correction',
-      differential: ['Circumferential Edge Lift', 'Scleral Impingement', 'Sectoral Toric Mismatch'],
-      findings: 'Uniform 240µm apical fluid chamber clearance at 4 hours settling with complete blanching prevention at 16.5mm.',
-      chairsideTakeaway: 'Quadrant-specific haptics prevent conjunctival prolapse and midday fogging in over 85% of asymmetric scleras.',
-      tags: ['#ScleralLenses', '#ASOCT', '#CorneaSpecialty'],
-      difficulty: 'Fellowship',
-    },
-    {
-      id: 'post-rank-3',
-      rank: 3,
-      badge: '#3 Clinical Insight',
-      badgeColor: 'from-amber-600 to-orange-600',
-      title: 'Scleral Lens Mid-Day Fogging (MDF): 3 Key Chairside Checks',
-      modality: 'Clinical Protocol',
-      specialty: 'Specialty Lenses',
-      specialtyColor: 'from-sky-500 to-blue-600',
-      doctor: {
-        id: 'doc-elena-vance',
-        name: 'Dr. Elena Vance',
-        credentials: 'OD, FAAO, FSLS',
-        role: 'Clinical Director of Cornea',
-        avatar: 'https://images.unsplash.com/photo-1594824813501-4838e82ef573?w=400&auto=format&fit=crop&q=80',
-      },
-      aspectRatio: 'square',
-      concordanceScore: 99,
-      peerCitations: 176,
-      likes: 428,
-      commentsCount: 89,
-      diagnosis: 'Midday Fogging Secondary to Micro-Debris Seepage',
-      differential: ['Apical Over-Vaulting', 'Loose Edge Haptic Mismatch', 'Unmanaged Meibomian Gland Dysfunction'],
-      findings: 'Non-preserved saline in fluid reservoir shows lipid emulsion particles under slit-lamp cobalt blue filter within 3 hours.',
-      chairsideTakeaway: 'Always check landing-zone toricity first before changing reservoir solution. Excessive vault (>350µm) draws lipid debris into the chamber.',
-      citation: 'Carrasquillo KG, et al. Eye Contact Lens. 2017;43(5):310-318.',
-      tags: ['#ScleralLenses', '#MidDayFogging', '#ChairsideDx'],
-      difficulty: 'Clinical Case',
-    },
-    {
-      id: 'post-rank-4',
-      rank: 4,
-      badge: '#4 High Peer Engagement',
-      badgeColor: 'from-purple-600 to-pink-600',
-      title: 'Haag-Streit Slit-Lamp Biomicroscopy of Salzmann’s Nodules',
-      modality: 'Slit-Lamp Biomicroscopy 25x',
-      specialty: 'Anterior Segment',
-      specialtyColor: 'from-emerald-600 to-teal-600',
-      doctor: {
-        id: 'doc-rostova',
-        name: 'Dr. Elena Rostova',
-        credentials: 'OD, MSc',
-        role: 'Anterior Segment Specialist',
-        avatar: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=400&auto=format&fit=crop&q=80',
-      },
-      image: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=1000&auto=format&fit=crop&q=80',
-      aspectRatio: 'square',
-      concordanceScore: 94,
-      peerCitations: 98,
-      likes: 198,
-      commentsCount: 31,
-      diagnosis: 'Salzmann Nodular Degeneration Secondary to Ocular Rosacea',
-      differential: ['Band Keratopathy', 'Map-Dot-Fingerprint Dystrophy', 'Corneal Keloid'],
-      findings: 'Multiple elevated bluish-gray elevated subepithelial masses anterior to Bowman membrane with peripheral neovascular pannus.',
-      chairsideTakeaway: 'Aggressive meibomian hygiene and topical lifitegrast/cyclosporine can shrink early peripheral nodules and prevent surgical PTK.',
-      tags: ['#AnteriorSegment', '#SlitLamp', '#CorneaDx'],
-      difficulty: 'Board Level',
-    },
-    {
-      id: 'post-rank-5',
-      rank: 5,
-      badge: 'Glaucoma Focus',
-      badgeColor: 'from-emerald-600 to-teal-600',
-      title: 'Heidelberg Spectralis RNFL Asymmetry in Pre-Perimetric Glaucoma',
-      modality: 'Spectralis OCT-A & RNFL',
-      specialty: 'Glaucoma & Neuro',
-      specialtyColor: 'from-emerald-600 to-green-600',
-      doctor: {
-        id: 'doc-kim',
-        name: 'Dr. David Kim',
-        credentials: 'OD, Glaucoma Diplomate',
-        role: 'Glaucoma Clinical Attending',
-        avatar: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=400&auto=format&fit=crop&q=80',
-      },
-      image: 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=1000&auto=format&fit=crop&q=80',
-      aspectRatio: 'tall',
-      concordanceScore: 92,
-      peerCitations: 110,
-      likes: 184,
-      commentsCount: 39,
-      diagnosis: 'Inferotemporal RNFL Wedge Defect with Ganglion Cell Dropout',
-      differential: ['Physiological Cup Asymmetry', 'Non-Arteritic AION', 'Optic Disc Drusen'],
-      findings: 'Focal 35µm thinning at inferotemporal clock hour 7 with corresponding macular ganglion cell-IPL asymmetry map loss.',
-      chairsideTakeaway: 'Always correlate Macular Ganglion Cell Complex (GCC) thinning with circumpapillary RNFL; GCC drops up to 3 years before visual field changes on 24-2.',
-      tags: ['#GlaucomaDx', '#SpectralisOCT', '#RNFL'],
-      difficulty: 'Board Level',
-    },
-    {
-      id: 'post-rank-6',
-      badge: 'Narrow Angle Protocol',
-      badgeColor: 'from-teal-600 to-cyan-600',
-      title: 'Narrow Angle Glaucoma: Dynamic Gonioscopy vs AS-OCT Rule',
-      modality: 'Anterior Chamber Analysis',
-      specialty: 'Glaucoma & Neuro',
-      specialtyColor: 'from-teal-600 to-emerald-600',
-      doctor: {
-        id: 'doc-kim',
-        name: 'Dr. David Kim',
-        credentials: 'OD, Glaucoma Diplomate',
-        role: 'Glaucoma Clinical Attending',
-        avatar: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=400&auto=format&fit=crop&q=80',
-      },
-      aspectRatio: 'wide',
-      concordanceScore: 97,
-      peerCitations: 138,
-      likes: 356,
-      commentsCount: 72,
-      diagnosis: 'Appositional vs Synechial Angle Closure',
-      differential: ['Pupillary Block', 'Plateau Iris Syndrome', 'Lens Vault Induced Closure'],
-      findings: 'Dynamic compression gonioscopy opens trabecular meshwork in quadrant 3, differentiating reversible apposition from permanent PAS.',
-      chairsideTakeaway: 'Dark-room provocation test combined with AS-OCT angle opening distance (AOD500 < 200µm) provides 92% sensitivity for occludable angles.',
-      citation: 'Foster PJ, et al. Br J Ophthalmol. 2002;86(2):238-242.',
-      tags: ['#Glaucoma', '#Gonioscopy', '#ASOCT'],
-      difficulty: 'Board Level',
-    },
-    {
-      id: 'post-rank-7',
-      badge: 'Pediatric Protocol',
-      badgeColor: 'from-amber-600 to-orange-600',
-      title: 'Pediatric Axial Elongation Deceleration with 0.05% Atropine + DIMS',
-      modality: 'IOLMaster 700 Biometry',
-      specialty: 'Pediatric Myopia',
-      specialtyColor: 'from-amber-500 to-rose-500',
-      doctor: {
-        id: 'doc-vance',
-        name: 'Dr. Marcus Vance',
-        credentials: 'OD, FSLS, FAAO',
-        role: 'Specialty Contact Lens Lead',
-        avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
-      },
-      image: 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=1000&auto=format&fit=crop&q=80',
-      aspectRatio: 'square',
-      concordanceScore: 97,
-      peerCitations: 135,
-      likes: 289,
-      commentsCount: 54,
-      diagnosis: 'Combination Therapy in Fast Axial Progressor',
-      differential: ['Single Modality DIMS Failure', 'Compliance Non-Adherence', 'Spurious Biometric Spike'],
-      findings: 'Axial length progression decreased from 0.42mm/yr down to 0.08mm/yr following 6-month combined protocol.',
-      chairsideTakeaway: 'Biometry (axial length) is non-negotiable in modern myopia management; refractive change alone can conceal up to 0.2mm of elongation masked by accommodation.',
-      tags: ['#MyopiaManagement', '#PediatricOptometry', '#Biometry'],
-      difficulty: 'Clinical Case',
-    },
-    {
-      id: 'post-rank-8',
-      badge: 'Demodex Blepharitis Protocol',
-      badgeColor: 'from-rose-600 to-red-600',
-      title: 'Demodex Blepharitis: High-Power Slit Lamp Collarette Protocol',
-      modality: 'Slit Lamp 40x Bio',
-      specialty: 'Anterior Segment',
-      specialtyColor: 'from-rose-500 to-pink-600',
-      doctor: {
-        id: 'doc-elena-vance',
-        name: 'Dr. Elena Vance',
-        credentials: 'OD, FAAO, FSLS',
-        role: 'Clinical Director of Cornea',
-        avatar: 'https://images.unsplash.com/photo-1594824813501-4838e82ef573?w=400&auto=format&fit=crop&q=80',
-      },
-      aspectRatio: 'wide',
-      concordanceScore: 96,
-      peerCitations: 148,
-      likes: 312,
-      commentsCount: 47,
-      diagnosis: 'Demodex Folliculorum Infestation',
-      differential: ['Staphylococcal Blepharitis', 'Seborrheic Blepharitis', 'Anterior Blepharitis Non-Specific'],
-      findings: 'Cylindrical dandruff collarettes wrapping base of eyelashes in downward gaze at 25x-40x magnification.',
-      chairsideTakeaway: 'Ask patient to look down. Collarettes are 100% pathognomonic for Demodex. Prescribe lotilaner 0.03% (Xdemvy) bid for 6 weeks.',
-      citation: 'Trattler W, et al. Cornea. 2022;41(10):1245-1251.',
-      tags: ['#Demodex', '#DryEye', '#AnteriorSegment'],
-      difficulty: 'Clinical Case',
-    },
-    {
-      id: 'post-rank-9',
-      badge: 'Retina Emergency',
-      badgeColor: 'from-indigo-600 to-purple-600',
-      title: 'Peripheral Retinal Lattice: Flashes vs Floaters Scleral Depression Rule',
-      modality: 'Optos UWF & BIO 20D',
-      specialty: 'Retina & Posterior',
-      specialtyColor: 'from-indigo-600 to-violet-600',
-      doctor: {
-        id: 'doc-lin',
-        name: 'Dr. Sarah Lin',
-        credentials: 'OD, FAAO',
-        role: 'Cornea Fellow',
-        avatar: 'https://images.unsplash.com/photo-1594824813583-0663678007a0?w=400&auto=format&fit=crop&q=80',
-      },
-      aspectRatio: 'square',
-      concordanceScore: 98,
-      peerCitations: 165,
-      likes: 388,
-      commentsCount: 52,
-      diagnosis: 'Horseshoe Tear at Posterior Margin of Lattice',
-      differential: ['Operculated Hole', 'Atrophic Hole without Fluid', 'Lattice without Vitreoretinal Traction'],
-      findings: 'Pigmented lattice at 1:30 position with flap tear and localized subretinal fluid under BIO with scleral indentation.',
-      chairsideTakeaway: 'Flashes (photopsia) with new floaters mandate 360° scleral depression. Ultra-widefield photos miss up to 12% of extreme anterior tears without dynamic indentation.',
-      citation: 'Byer NE. Ophthalmology. 2001;108(9):1649-1655.',
-      tags: ['#Retina', '#Optos', '#BIO'],
-      difficulty: 'Fellowship',
-    }
-  ], []);
+  // Explore wall — derived live from the feed's real posts (never hardcoded).
+  // Cards map post categories to a stable specialty/modality vocabulary and
+  // sort by engagement (likes + comments).
+  const CATEGORY_META: Record<NonNullable<ClinicalPost['cardCategory']>, {
+    specialty: string;
+    specialtyColor: string;
+    modality: string;
+    difficulty: NonNullable<ExplorePost['difficulty']>;
+  }> = {
+    'slit-lamp': { specialty: 'Anterior Segment', specialtyColor: 'from-emerald-600 to-teal-600', modality: 'Slit-Lamp Biomicroscopy', difficulty: 'Board Level' },
+    'oct': { specialty: 'Retina & Posterior', specialtyColor: 'from-indigo-600 to-violet-600', modality: 'OCT Imaging', difficulty: 'Board Level' },
+    'topography': { specialty: 'Cornea & Ectasia', specialtyColor: 'from-blue-600 to-indigo-600', modality: 'Corneal Topography', difficulty: 'Fellowship' },
+    'poll': { specialty: 'Community Poll', specialtyColor: 'from-teal-600 to-cyan-600', modality: 'Community Poll', difficulty: 'Clinical Case' },
+    'pearl': { specialty: 'Clinical Pearls', specialtyColor: 'from-amber-600 to-orange-600', modality: 'Clinical Pearl', difficulty: 'Clinical Case' },
+    'grand-rounds': { specialty: 'Grand Rounds', specialtyColor: 'from-purple-600 to-pink-600', modality: 'Grand Rounds', difficulty: 'Grand Rounds' },
+    'article': { specialty: 'Clinical Article', specialtyColor: 'from-sky-500 to-blue-600', modality: 'Clinical Article', difficulty: 'Clinical Case' },
+    'media': { specialty: 'Clinical Media', specialtyColor: 'from-rose-500 to-pink-600', modality: 'Clinical Media', difficulty: 'Clinical Case' },
+  };
+
+  const titleOf = (p: ClinicalPost): string => {
+    if (p.pearlHeadline) return p.pearlHeadline;
+    if (p.articleMetadata?.title) return p.articleMetadata.title;
+    if (p.clinicalMetadata?.chiefComplaint) return p.clinicalMetadata.chiefComplaint;
+    return p.content.split(/(?<=[.!?])\s/)[0] ?? p.content;
+  };
+
+  const unifiedExplorePosts: ExplorePost[] = useMemo(() => {
+    return [...posts]
+      .map((p) => {
+        const meta = CATEGORY_META[p.cardCategory ?? 'media'];
+        return {
+          id: p.id,
+          title: titleOf(p),
+          modality: p.clinicalMetadata?.instrumentUsed || meta.modality,
+          specialty: meta.specialty,
+          specialtyColor: meta.specialtyColor,
+          doctor: {
+            id: p.author.id,
+            name: p.author.name,
+            credentials: p.author.credentials,
+            role: p.author.currentRole,
+            avatar: p.author.avatar,
+          },
+          image: p.images?.[0],
+          aspectRatio: p.aspectRatio === 'panoramic' ? 'wide' : p.aspectRatio,
+          likes: p.likes,
+          commentsCount: p.comments.length,
+          diagnosis: p.clinicalMetadata?.chiefComplaint,
+          findings: p.content,
+          citation: p.articleMetadata?.citations?.[0],
+          tags: p.tags,
+          difficulty: meta.difficulty,
+        };
+      })
+      .sort((a, b) => b.likes + b.commentsCount - (a.likes + a.commentsCount))
+      .map((post, idx) =>
+        idx < 3
+          ? {
+              ...post,
+              badge: idx === 0 ? '#1 Top Ranked Case' : idx === 1 ? '#2 Most Engaged' : '#3 Clinical Insight',
+              badgeColor:
+                idx === 0 ? 'from-amber-500 to-rose-500' : idx === 1 ? 'from-blue-600 to-indigo-600' : 'from-amber-600 to-orange-600',
+            }
+          : post
+      );
+  }, [posts]);
 
   // Filter unified explore posts
   const filteredExplorePosts = useMemo(() => {
@@ -421,6 +224,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     e.stopPropagation();
     const isSaved = !!savedVaultIds[id];
     setSavedVaultIds((prev) => ({ ...prev, [id]: !isSaved }));
+    // Persist through the app-level bookmark handler (posts prop source of truth).
+    onBookmarkPost?.(id);
     setToastMessage(!isSaved ? `"${label.slice(0, 32)}..." Saved to Vault` : 'Removed from Vault');
     setTimeout(() => setToastMessage(null), 2500);
   };
@@ -897,7 +702,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {/* ============================================================== */}
       <AnimatePresence>
         {selectedPostModal && (
-          <div
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             onClick={() => setSelectedPostModal(null)}
             className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm overflow-y-auto"
           >
@@ -1031,7 +839,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 

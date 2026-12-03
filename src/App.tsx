@@ -19,38 +19,51 @@ import { AuthGateModal } from './components/AuthGateModal';
 import { PopupLoginModal } from './components/auth/PopupLoginModal';
 import { ConsultsView } from './components/consults';
 import { CommunityView } from './components/community';
-import {
-  CURRENT_USER,
-  OTHER_DOCTORS,
-  MOCK_POSTS,
-  MOCK_STORIES,
-  MOCK_GROUPS,
-  MOCK_NOTIFICATIONS
-} from './data/mockData';
-import { MOCK_TOPICS, MOCK_QUESTIONS } from './data/mockQaData';
-import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, NotificationItem, QuestionTopic, ClinicalQuestion } from './types';
+import { useAuth } from './lib/auth';
+import type { AuthSessionUser } from './lib/auth';
+import { getCollection } from './lib/db/client';
+import { getResolvedMembers, createTransientProfile } from './lib/db/hydrate';
+import { Eye, RefreshCw, AlertTriangle } from 'lucide-react';
+import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
+
+/* FocusLinks-DBv2 file shapes (author objects are stored as authorId refs). */
+interface DbPostsFile {
+  posts: Array<Omit<ClinicalPost, 'author'> & { authorId: string | null }>;
+}
+interface DbStoriesFile {
+  stories: Array<Omit<ClinicalStory, 'author'> & { authorId: string | null }>;
+}
+type DbAnswer = Omit<QuestionAnswer, 'author'> & { authorId: string | null };
+type DbQuestionRow = Omit<ClinicalQuestion, 'author' | 'answers'> & { authorId: string | null; answers: DbAnswer[] };
+interface DbQuestionsFile {
+  questions: DbQuestionRow[];
+}
 
 export type ActiveTabType = 'feed' | 'consults' | 'qa' | 'gallery' | 'groups' | 'doctors' | 'analytics' | 'profile' | 'settings' | 'community';
 
 export default function App() {
   const [isNewUserLanding, setIsNewUserLanding] = useState<boolean>(true);
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
   const [isAuthGateOpen, setIsAuthGateOpen] = useState<boolean>(false);
   const [isPopupLoginOpen, setIsPopupLoginOpen] = useState<boolean>(false);
-  const [authGateMode, setAuthGateMode] = useState<'login' | 'onboarding'>('login');
   const [pendingTab, setPendingTab] = useState<ActiveTabType | null>(null);
-  
+
   const [currentTab, setCurrentTab] = useState<ActiveTabType>('feed');
   const [darkMode, setDarkMode] = useState<boolean>(true);
-  const [currentUser, setCurrentUser] = useState<DoctorProfile>(CURRENT_USER);
-  const [viewingDoctor, setViewingDoctor] = useState<DoctorProfile>(CURRENT_USER);
-  const [allDoctors, setAllDoctors] = useState<DoctorProfile[]>([CURRENT_USER, ...OTHER_DOCTORS]);
-  const [posts, setPosts] = useState<ClinicalPost[]>(MOCK_POSTS);
-  const [stories, setStories] = useState<ClinicalStory[]>(MOCK_STORIES);
-  const [groups, setGroups] = useState<OdGroup[]>(MOCK_GROUPS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(MOCK_NOTIFICATIONS);
-  const [topics, setTopics] = useState<QuestionTopic[]>(MOCK_TOPICS);
-  const [questions, setQuestions] = useState<ClinicalQuestion[]>(MOCK_QUESTIONS);
+  const [currentUser, setCurrentUser] = useState<DoctorProfile>(() => createTransientProfile());
+  const [viewingDoctor, setViewingDoctor] = useState<DoctorProfile>(() => createTransientProfile());
+  const [allDoctors, setAllDoctors] = useState<DoctorProfile[]>([]);
+  const [posts, setPosts] = useState<ClinicalPost[]>([]);
+  const [stories, setStories] = useState<ClinicalStory[]>([]);
+  const [groups, setGroups] = useState<OdGroup[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [topics, setTopics] = useState<QuestionTopic[]>([]);
+  const [questions, setQuestions] = useState<ClinicalQuestion[]>([]);
+  const [dbState, setDbState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [identityReady, setIdentityReady] = useState(false);
+
+  // Real session identity — the single source of truth for login state.
+  const { status: authStatus, user: authUser, logout: authLogout } = useAuth();
+  const isLoggedIn = authStatus === 'authenticated';
 
   const [activeStory, setActiveStory] = useState<ClinicalStory | null>(null);
   const [isCreatePostOpen, setIsCreatePostOpen] = useState<boolean>(false);
@@ -74,6 +87,89 @@ export default function App() {
       document.documentElement.classList.remove('dark');
     }
   }, [darkMode]);
+
+  // Load the workspace seed from FocusLinks-DBv2 (remote manifest first,
+  // bundled-mirror fallback, localStorage cache between manifest versions).
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const members = await getResolvedMembers();
+        const memberById = new Map(members.map((m) => [m.id, m]));
+        const fallbackAuthor = createTransientProfile({ name: 'FocusLinks Member' });
+
+        const [postsFile, storiesFile, circlesFile, notificationsFile, topicsFile, questionsFile] = await Promise.all([
+          getCollection<DbPostsFile>('posts/items.json'),
+          getCollection<DbStoriesFile>('stories/stories.json'),
+          getCollection<{ circles: OdGroup[] }>('circles/circles.json'),
+          getCollection<{ notifications: NotificationItem[] }>('notifications/notifications.json'),
+          getCollection<{ topics: QuestionTopic[] }>('consults/topics.json'),
+          getCollection<DbQuestionsFile>('consults/questions.json'),
+        ]);
+        if (!alive) return;
+
+        const withAuthor = <T extends { authorId: string | null }>(
+          row: T,
+        ): Omit<T, 'authorId'> & { author: DoctorProfile } => {
+          const { authorId, ...rest } = row;
+          return { ...rest, author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor };
+        };
+
+        setAllDoctors(members);
+        setPosts(postsFile.posts.map((p) => withAuthor(p)));
+        setStories(storiesFile.stories.map((s) => withAuthor(s)));
+        setGroups(circlesFile.circles);
+        setNotifications(notificationsFile.notifications);
+        setTopics(topicsFile.topics);
+        setQuestions(
+          questionsFile.questions.map((q) => {
+            const { authorId, answers, ...rest } = q;
+            return {
+              ...rest,
+              author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor,
+              answers: answers.map((a) => {
+                const { authorId: aId, ...aRest } = a;
+                return { ...aRest, author: (aId ? memberById.get(aId) : undefined) ?? fallbackAuthor };
+              }),
+            };
+          }),
+        );
+        setDbState('ready');
+      } catch (e) {
+        console.error('FocusLinks-DBv2 load failed:', e);
+        if (alive) setDbState('error');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Rehydrate the logged-in identity from the DB directory. Pending members
+  // keep their session fields until a maintainer merges their registration.
+  useEffect(() => {
+    if (authStatus === 'loading') return;
+    if (!authUser) {
+      setCurrentUser(createTransientProfile());
+      setIdentityReady(true);
+      return;
+    }
+    const profile = allDoctors.find((d) => d.id === authUser.id);
+    setCurrentUser(
+      profile
+        ? profile
+        : createTransientProfile({
+            id: authUser.id,
+            name: authUser.displayName,
+            membershipId: authUser.membershipId ?? undefined,
+            roleId: authUser.roleId ?? undefined,
+            avatar: authUser.avatar ?? undefined,
+          }),
+    );
+    // The workspace paints only with the real identity — the transient frame
+    // would render empty avatar sources and ''-keyed identity lists.
+    setIdentityReady(true);
+  }, [authStatus, authUser, allDoctors]);
 
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
@@ -292,7 +388,7 @@ export default function App() {
       repliesThreadCount: 0,
     };
 
-    setPosts([newPost, ...posts]);
+    setPosts((prev) => [newPost, ...prev]);
     setCurrentTab('feed');
   };
 
@@ -333,21 +429,15 @@ export default function App() {
   const unreadNotificationsCount = notifications.filter((n) => n.unread).length;
 
   const handleGetFreeId = () => {
-    setAuthGateMode('onboarding');
     setIsAuthGateOpen(true);
   };
 
-  const handleLoginSuccess = (membershipId: string, doctorName?: string, email?: string) => {
-    setIsLoggedIn(true);
+  // Single identity convergence point. AuthContext has already stored the
+  // session; the identity effect above rehydrates the profile from the DB.
+  const handleLoginSuccess = (sessionUser: AuthSessionUser) => {
     setIsNewUserLanding(false);
     setIsPopupLoginOpen(false);
     setIsAuthGateOpen(false);
-    setCurrentUser(prev => ({
-      ...prev,
-      membershipId: membershipId,
-      name: doctorName || prev.name,
-      email: email || prev.email,
-    }));
     if (pendingTab) {
       setCurrentTab(pendingTab);
       setPendingTab(null);
@@ -586,23 +676,19 @@ export default function App() {
           isLoggedIn={isLoggedIn}
           onGetFreeId={handleGetFreeId}
           onOpenLogin={() => setIsPopupLoginOpen(true)}
-          onSuccessLogin={(memId) => {
-            setIsLoggedIn(true);
-            setCurrentUser(prev => ({
-              ...prev,
-              membershipId: memId
-            }));
-          }}
           onEnterApp={(destination) => {
-            const tab = destination || 'feed';
-            setIsLoggedIn(true);
-            setCurrentUser(CURRENT_USER);
-            setCurrentTab(tab);
-            setIsNewUserLanding(false);
+            if (authStatus === 'authenticated') {
+              setCurrentTab(destination || 'feed');
+              setIsNewUserLanding(false);
+            } else {
+              // Anonymous visitors sign in first — identity is never invented.
+              setPendingTab(destination || 'feed');
+              setIsPopupLoginOpen(true);
+            }
           }}
         />
 
-        {/* Dedicated Popup Login Screen (Gmail or Membership ID) */}
+        {/* Sign-in — real credential check against FocusLinks-DBv2 */}
         <PopupLoginModal
           isOpen={isPopupLoginOpen}
           onClose={() => setIsPopupLoginOpen(false)}
@@ -613,16 +699,51 @@ export default function App() {
           }}
         />
 
-        {/* Comprehensive Onboarding Verification / Document Gate */}
+        {/* Free verified ID registration — real credential creation */}
         <AuthGateModal
           isOpen={isAuthGateOpen}
           onClose={() => setIsAuthGateOpen(false)}
-          initialMode={authGateMode}
-          onSuccess={(memId) => {
-            handleLoginSuccess(memId);
-          }}
+          onSuccess={handleLoginSuccess}
         />
       </>
+    );
+  }
+
+  // The workspace needs the DB seed AND the hydrated identity; keep the
+  // splash until both land so no transient frame ever paints.
+  if (dbState !== 'ready' || !identityReady) {
+    return (
+      <div className="min-h-dvh bg-neutral-50 dark:bg-[#0c0c11] text-neutral-900 dark:text-neutral-100 flex items-center justify-center">
+        {dbState === 'loading' ? (
+          <div className="flex flex-col items-center gap-4">
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+              <Eye className="h-6 w-6 text-white animate-pulse" />
+            </div>
+            <p className="text-xs font-bold tracking-wide text-neutral-500 dark:text-neutral-400">
+              Loading your workspace from FocusLinks-DBv2…
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
+            <div className="h-12 w-12 rounded-2xl bg-red-500/10 text-red-500 flex items-center justify-center">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-sm font-bold">Could not reach the FocusLinks database</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
+                Both the remote repository and the bundled mirror failed. Check your connection and try again.
+              </p>
+            </div>
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Retry
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -644,7 +765,7 @@ export default function App() {
         }}
         onOpenLandingPage={() => setIsNewUserLanding(true)}
         onLogOut={() => {
-          setIsLoggedIn(false);
+          authLogout();
           setIsNewUserLanding(true);
         }}
         unreadCount={unreadNotificationsCount}
@@ -673,7 +794,7 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onOpenLandingPage={() => setIsNewUserLanding(true)}
           onLogOut={() => {
-            setIsLoggedIn(false);
+            authLogout();
             setIsNewUserLanding(true);
           }}
           isLoggedIn={isLoggedIn}
@@ -909,8 +1030,6 @@ export default function App() {
           handleGetFreeId();
         }}
       />
-
-      {/* Mobile Drawer Navigation for < lg devices */}
       <MobileNavDrawer
         isOpen={isMobileMenuOpen}
         onClose={() => setIsMobileMenuOpen(false)}
@@ -928,7 +1047,7 @@ export default function App() {
         }}
         onOpenLandingPage={() => setIsNewUserLanding(true)}
         onLogOut={() => {
-          setIsLoggedIn(false);
+          authLogout();
           setIsNewUserLanding(true);
         }}
         darkMode={darkMode}

@@ -28,7 +28,7 @@ import {
   AlertCircle,
   GraduationCap
 } from 'lucide-react';
-import { ClinicalQuestion, QuestionTopic, DoctorProfile } from '../../types';
+import { ClinicalQuestion, QuestionTopic, TopicCategory, DoctorProfile } from '../../types';
 import { ConsultCard } from './ConsultCard';
 import { ConsultDetailDrawer } from './ConsultDetailDrawer';
 import { AskConsultModal } from './AskConsultModal';
@@ -36,7 +36,7 @@ import { TopicCardsGallery } from './TopicCardsGallery';
 import { ConsultTopicPills } from './ConsultTopicPills';
 import { TopicHubView } from './TopicHubView';
 import { DoctorAvatar } from '../common/DoctorAvatar';
-import { MOCK_TOPIC_CATEGORIES } from '../../data/mockQaData';
+import { useCollection } from '../../lib/db/useCollection';
 
 interface ConsultsViewProps {
   questions: ClinicalQuestion[];
@@ -47,7 +47,7 @@ interface ConsultsViewProps {
   onToggleBookmark: (questionId: string) => void;
   onToggleFollowQuestion: (questionId: string) => void;
   onToggleFollowTopic: (topicId: string) => void;
-  onCreateQuestion: (questionData: any) => void;
+  onCreateQuestion: (questionData: Omit<ClinicalQuestion, 'id' | 'createdAt' | 'upvotes' | 'downvotes' | 'answersCount' | 'viewsCount' | 'answers'>) => void;
   onAddAnswer: (questionId: string, answerText: string, pearls?: string[]) => void;
   onAddCommentToAnswer: (questionId: string, answerId: string, commentText: string) => void;
   onLikeAnswerComment: (questionId: string, answerId: string, commentId: string) => void;
@@ -71,6 +71,11 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
   onLikeAnswerComment,
   onViewDoctorProfile,
 }) => {
+  // Consult topic categories come straight from the file database (the
+  // questions/topics themselves arrive via props from App).
+  const categoriesState = useCollection<{ categories: TopicCategory[] }>('consults/topic-categories.json');
+  const topicCategories = categoriesState.data?.categories ?? [];
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -82,7 +87,10 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
 
   // Filter and sort consults
   const filteredConsults = useMemo(() => {
-    return questions.filter((q) => {
+    // Questions arrive in insertion (oldest-first) order — reverse for a
+    // deterministic newest-first "Recent" ordering until ISO timestamps exist.
+    const newestFirst = [...questions].reverse();
+    return newestFirst.filter((q) => {
       // 1. Topic filter
       if (selectedTopicId && q.topicId !== selectedTopicId) {
         return false;
@@ -112,7 +120,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
         return q.isStudentFriendly || q.tags.some((t) => t.toLowerCase().includes('student') || t.toLowerCase().includes('board'));
       }
       if (filterType === 'unanswered') {
-        return q.answersCount === 0 || q.answersCount === 1;
+        return q.answersCount === 0;
       }
       if (filterType === 'relevant') {
         const followedTopicIds = topics.filter((t) => t.isFollowed).map((t) => t.id);
@@ -127,7 +135,8 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
         return (b.upvotes - b.downvotes) - (a.upvotes - a.downvotes);
       }
       if (filterType === 'recent') {
-        return b.id.localeCompare(a.id);
+        // Base list is already newest-first (reversed insertion order); keep it.
+        return 0;
       }
       // Default: net score + recency
       return (b.upvotes - b.downvotes) - (a.upvotes - a.downvotes);
@@ -138,6 +147,40 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
   const activeConsult = selectedDetailConsult
     ? questions.find((q) => q.id === selectedDetailConsult.id) || selectedDetailConsult
     : null;
+
+  // Consulting leaders — computed from the questions actually in view:
+  // members ranked by how many peer answers they have contributed.
+  const topAnswerers = useMemo(() => {
+    const tally = new Map<string, { id: string; name: string; avatar: string; creds: string; answers: number; upvotes: number }>();
+    questions.forEach((q) => {
+      q.answers.forEach((a) => {
+        const entry =
+          tally.get(a.author.id) ??
+          { id: a.author.id, name: a.author.name, avatar: a.author.avatar, creds: a.author.credentials, answers: 0, upvotes: 0 };
+        entry.answers += 1;
+        entry.upvotes += a.upvotes ?? 0;
+        tally.set(a.author.id, entry);
+      });
+    });
+    return [...tally.values()].sort((x, y) => y.answers - x.answers || y.upvotes - x.upvotes).slice(0, 3);
+  }, [questions]);
+
+  // The current user's own consult footprint — em-dashes when they have
+  // neither asked nor answered anything yet (never invented numbers).
+  const myQuestionStats = useMemo(() => {
+    const myQuestions = questions.filter((q) => q.author.id === currentUser.id);
+    const myAnswers = questions.flatMap((q) => q.answers.filter((a) => a.author.id === currentUser.id));
+    const hasAny = myQuestions.length > 0 || myAnswers.length > 0;
+    if (!hasAny) return null;
+    const upvotes =
+      myAnswers.reduce((sum, a) => sum + (a.upvotes ?? 0), 0) +
+      myQuestions.reduce((sum, q) => sum + (q.upvotes ?? 0), 0);
+    const downvotes =
+      myAnswers.reduce((sum, a) => sum + (a.downvotes ?? 0), 0) +
+      myQuestions.reduce((sum, q) => sum + (q.downvotes ?? 0), 0);
+    const agreement = upvotes + downvotes > 0 ? Math.round((upvotes / (upvotes + downvotes)) * 100) : null;
+    return { upvotes, agreement };
+  }, [questions, currentUser.id]);
 
   // The hub currently opened (null = browse mode; browse filters stay untouched so
   // back navigation restores the gallery with the selected category preserved)
@@ -171,7 +214,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
           key={openedHub.id}
           topic={openedHub}
           topics={topics}
-          categories={MOCK_TOPIC_CATEGORIES}
+          categories={topicCategories}
           questions={questions}
           currentUser={currentUser}
           onBack={() => setOpenedHubId(null)}
@@ -246,7 +289,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
       {/* Categorized Specialty Hub Browser — category rail + trending strip + hub grid */}
       <TopicCardsGallery
         topics={topics}
-        categories={MOCK_TOPIC_CATEGORIES}
+        categories={topicCategories}
         selectedTopicId={selectedTopicId}
         selectedCategoryId={selectedCategoryId}
         onSelectCategory={setSelectedCategoryId}
@@ -270,7 +313,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
           {/* Category-synced Topic Hub Filter Pills */}
           <ConsultTopicPills
             topics={topics}
-            categories={MOCK_TOPIC_CATEGORIES}
+            categories={topicCategories}
             selectedCategoryId={selectedCategoryId}
             onSelectCategory={setSelectedCategoryId}
             selectedTopicId={selectedTopicId}
@@ -290,7 +333,7 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
               size="sm"
             />
             <div className="flex-1 bg-neutral-100/80 dark:bg-[#181820] hover:bg-neutral-200/60 dark:hover:bg-neutral-800/80 text-neutral-500 dark:text-neutral-400 text-xs sm:text-sm px-4 py-2.5 rounded-2xl truncate transition-colors font-medium">
-              Have a challenging cornea, retina, or glaucoma case, Dr. Sirenjeev?
+              Have a challenging cornea, retina, or glaucoma case, {currentUser.name}?
             </div>
             <button
               type="button"
@@ -501,16 +544,17 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
                 <Award className="h-3.5 w-3.5 text-amber-500" />
                 Consulting Leaders
               </span>
-              <span className="text-[10px] text-neutral-400 font-bold">This Month</span>
+              <span className="text-[10px] text-neutral-400 font-bold">By answers given</span>
             </div>
 
             <div className="space-y-3">
-              {[
-                { name: currentUser.name, creds: 'OD, FAAO', answers: 24, upvotes: 512, avatar: currentUser.avatar, id: currentUser.id },
-                { name: 'Dr. Marcus Chen', creds: 'OD, FAAO', answers: 19, upvotes: 394, avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&auto=format&fit=crop&q=80', id: 'doc-marcus-chen' },
-                { name: 'Dr. Hannah Weiss', creds: 'MD — Glaucoma Surgery', answers: 16, upvotes: 348, avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80', id: 'doc-hannah-weiss' },
-              ].map((faculty, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2">
+              {topAnswerers.length === 0 ? (
+                <p className="text-[11px] text-neutral-400">
+                  No peer answers in this workspace yet — rankings appear as specialists respond.
+                </p>
+              ) : (
+                topAnswerers.map((faculty, idx) => (
+                <div key={faculty.id} className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <DoctorAvatar
                       src={faculty.avatar}
@@ -534,7 +578,8 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
                     #{idx + 1}
                   </span>
                 </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -546,13 +591,13 @@ export const ConsultsView: React.FC<ConsultsViewProps> = ({
             <div className="grid grid-cols-2 gap-2 text-center pt-1">
               <div className="p-2.5 rounded-2xl bg-white dark:bg-[#16161c] border border-blue-100 dark:border-blue-900/40">
                 <span className="text-lg font-black text-neutral-900 dark:text-white block">
-                  348
+                  {myQuestionStats ? myQuestionStats.upvotes.toLocaleString() : '—'}
                 </span>
                 <span className="text-[10px] text-neutral-400 font-medium">Consensus Upvotes</span>
               </div>
               <div className="p-2.5 rounded-2xl bg-white dark:bg-[#16161c] border border-blue-100 dark:border-blue-900/40">
                 <span className="text-lg font-black text-neutral-900 dark:text-white block">
-                  98%
+                  {myQuestionStats?.agreement != null ? `${myQuestionStats.agreement}%` : '—'}
                 </span>
                 <span className="text-[10px] text-neutral-400 font-medium">Agreement Rate</span>
               </div>

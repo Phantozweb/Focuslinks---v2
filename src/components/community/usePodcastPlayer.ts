@@ -32,11 +32,6 @@ export interface PodcastPlayer {
  */
 export const usePodcastPlayer = (): PodcastPlayer => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  if (!audioRef.current && typeof Audio !== 'undefined') {
-    const el = new Audio();
-    el.preload = 'none';
-    audioRef.current = el;
-  }
 
   const [current, setCurrent] = useState<FocusCastEpisode | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -49,18 +44,35 @@ export const usePodcastPlayer = (): PodcastPlayer => {
   const pendingSeekRef = useRef<number | null>(null);
   const lastSaveRef = useRef(0);
 
-  /* wire element listeners once */
+  /* keep a ref-copy of current for stable listeners */
+  const currentRef = useRef<FocusCastEpisode | null>(null);
+  currentRef.current = current;
+
+  /** Lazily create the single <audio> element — never during render. */
+  const getAudio = useCallback((): HTMLAudioElement | null => {
+    if (!audioRef.current && typeof Audio !== 'undefined') {
+      const el = new Audio();
+      el.preload = 'none';
+      audioRef.current = el;
+    }
+    return audioRef.current;
+  }, []);
+
+  /* wire element listeners once (element is created inside this effect) */
   useEffect(() => {
-    const audio = audioRef.current;
+    const audio = getAudio();
     if (!audio) return;
 
     const onTime = () => setTime(audio.currentTime);
     const onMeta = () => {
-      setDuration(audio.duration || 0);
+      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
       if (pendingSeekRef.current != null) {
-        const target = Math.min(pendingSeekRef.current, Math.max(0, audio.duration - 3));
+        const raw = pendingSeekRef.current;
         pendingSeekRef.current = null;
-        if (target > 0) audio.currentTime = target;
+        if (Number.isFinite(raw) && Number.isFinite(audio.duration)) {
+          const target = Math.min(raw, Math.max(0, audio.duration - 3));
+          if (target > 0) audio.currentTime = target;
+        }
       }
     };
     const onPlay = () => setPlaying(true);
@@ -70,7 +82,11 @@ export const usePodcastPlayer = (): PodcastPlayer => {
     const onEnded = () => {
       setPlaying(false);
       setLoading(false);
-      if (current) saveProgressEntry(current.id, audio.duration || 0, audio.duration || 0);
+      // Read the episode through the ref — the listener is registered once,
+      // so `current` from the first render would be stale here.
+      const ep = currentRef.current;
+      const d = Number.isFinite(audio.duration) ? audio.duration : 0;
+      if (ep) saveProgressEntry(ep.id, d, d);
     };
     const onError = () => {
       setLoading(false);
@@ -101,15 +117,11 @@ export const usePodcastPlayer = (): PodcastPlayer => {
       audio.removeEventListener('error', onError);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  /* keep a ref-copy of current for stable listeners */
-  const currentRef = useRef<FocusCastEpisode | null>(null);
-  currentRef.current = current;
+  }, [getAudio]);
 
   /* progress save inside onTime uses currentRef (fresh), patch: attach separate interval-free listener */
   useEffect(() => {
-    const audio = audioRef.current;
+    const audio = getAudio();
     if (!audio) return;
     const onTime = () => {
       const ep = currentRef.current;
@@ -122,10 +134,10 @@ export const usePodcastPlayer = (): PodcastPlayer => {
     };
     audio.addEventListener('timeupdate', onTime);
     return () => audio.removeEventListener('timeupdate', onTime);
-  }, []);
+  }, [getAudio]);
 
   const toggleEpisode = useCallback((ep: FocusCastEpisode) => {
-    const audio = audioRef.current;
+    const audio = getAudio();
     if (!audio) return;
     setFailed(false);
 
@@ -162,7 +174,7 @@ export const usePodcastPlayer = (): PodcastPlayer => {
     } catch {
       /* media session unsupported */
     }
-  }, [rate]);
+  }, [rate, getAudio]);
 
   const pause = useCallback(() => audioRef.current?.pause(), []);
 

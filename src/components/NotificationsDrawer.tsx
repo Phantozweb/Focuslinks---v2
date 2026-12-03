@@ -20,12 +20,18 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
 }) => {
   const [filter, setFilter] = useState<'all' | 'endorsement' | 'comment' | 'connection'>('all');
 
-  if (!isOpen) return null;
-
   const filtered = notifications.filter((n) => {
     if (filter === 'all') return true;
     return n.type === filter;
   });
+
+  // Navigate to the notification's subject via targetId (see types.ts).
+  // Absent/unknown ids are a safe no-op — never a crash or console noise.
+  const handleRowClick = (item: NotificationItem) => {
+    const id = item.targetId;
+    if (!id) return;
+    onViewDoctorProfile(id);
+  };
 
   const getIcon = (type: NotificationItem['type']) => {
     switch (type) {
@@ -44,7 +50,13 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-xs">
+      {isOpen && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-xs"
+      >
         <div className="absolute inset-y-0 right-0 max-w-full flex pl-10">
           <motion.div
             initial={{ x: '100%' }}
@@ -119,9 +131,11 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
             {/* Notifications List */}
             <div className="flex-1 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800">
               {filtered.map((item) => (
-                <div
+                <button
                   key={item.id}
-                  className={`p-4 transition-colors flex items-start gap-3 hover:bg-neutral-50 dark:hover:bg-neutral-800/40 ${
+                  type="button"
+                  onClick={() => handleRowClick(item)}
+                  className={`w-full text-left p-4 transition-colors flex items-start gap-3 hover:bg-neutral-50 dark:hover:bg-neutral-800/40 cursor-pointer ${
                     item.unread ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
                   }`}
                 >
@@ -152,7 +166,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                   {item.unread && (
                     <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0 mt-2" />
                   )}
-                </div>
+                </button>
               ))}
             </div>
 
@@ -170,7 +184,8 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
             </div>
           </motion.div>
         </div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

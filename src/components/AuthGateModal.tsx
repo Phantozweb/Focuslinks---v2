@@ -1,591 +1,470 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, 
-  Mail, 
-  Lock, 
-  AlertCircle, 
-  RefreshCw, 
-  Check, 
-  User, 
-  UploadCloud, 
-  Trash2, 
-  FileCheck, 
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ShieldCheck,
+  Mail,
+  Lock,
+  AlertCircle,
+  Check,
+  User,
   IdCard,
-  Building,
-  Users
+  Users,
+  Loader2,
+  Download,
+  ArrowRight,
+  Info,
+  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ECOSYSTEM_ROLES, ROLE_MAP } from '../data/ecosystem';
+import { ECOSYSTEM_ROLES, ROLE_MAP, NETWORK_TAGLINE_SHORT } from '../data/ecosystem';
 import type { EcosystemRoleId } from '../data/ecosystem';
+import { useAuth, AuthError } from '../lib/auth';
+import type { AuthSessionUser, PendingRegistrationRecord } from '../lib/auth';
 
 interface AuthGateModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (membershipId: string) => void;
-  initialMode?: 'login' | 'onboarding';
+  /** Receives the freshly registered (pending) session identity. */
+  onSuccess: (user: AuthSessionUser) => void;
 }
 
-export const AuthGateModal: React.FC<AuthGateModalProps> = ({ 
-  isOpen, 
-  onClose, 
-  onSuccess, 
-  initialMode = 'login' 
+/**
+ * Free ID registration — the single onboarding surface.
+ *
+ * Creates a real credential record: bcrypt cost-12 hash computed in-browser,
+ * email stored only as sha256. The record is queued locally and exportable as
+ * a JSON envelope that the FocusLinks-DBv2 maintainer merges via
+ * `tools/merge-registration.js` (a static GitHub Pages app cannot write to the
+ * database repo directly). The session starts immediately with `pending: true`.
+ */
+export const AuthGateModal: React.FC<AuthGateModalProps> = ({
+  isOpen,
+  onClose,
+  onSuccess,
 }) => {
-  const [mode, setMode] = useState<'login' | 'onboarding'>(initialMode);
-  
-  // Login states
-  const [loginIdentifier, setLoginIdentifier] = useState('');
-  const [password, setPassword] = useState('');
+  const { register, exportPendingRegistration, listPendingRegistrations } = useAuth();
 
-  // Onboarding states
-  const [onboardingStep, setOnboardingStep] = useState<1 | 2>(1);
   const [fullName, setFullName] = useState('');
-  const [onboardingEmail, setOnboardingEmail] = useState('');
-  const [specialty, setSpecialty] = useState('Cornea and Scleral');
-  const [docType, setDocType] = useState('Hospital ID Card');
-  const [docNumber, setDocNumber] = useState('');
-  const [uploadedFileName, setUploadedFileName] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-
-  // Ecosystem profession — the role this member plays in the eye care ecosystem
-  // (optional at sign-up; all 12 roles from src/data/ecosystem.ts are welcome).
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [profession, setProfession] = useState<EcosystemRoleId | ''>('');
-  
-  const [status, setStatus] = useState<'idle' | 'verifying' | 'success' | 'error'>('idle');
+  const [membershipIdInput, setMembershipIdInput] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [succeeded, setSucceeded] = useState<PendingRegistrationRecord | null>(null);
+  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
 
   const selectedRole = profession ? ROLE_MAP[profession] : undefined;
 
-  // Sync mode when modal opens
+  // Reset on open
   useEffect(() => {
     if (isOpen) {
-      setMode(initialMode);
-      setOnboardingStep(1);
-      setStatus('idle');
-      setErrorMessage('');
-      setUploadedFileName('');
+      setFullName('');
+      setEmail('');
+      setPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
       setProfession('');
+      setMembershipIdInput('');
+      setSubmitting(false);
+      setErrorMessage('');
+      setSucceeded(null);
+      setSessionUser(null);
     }
-  }, [isOpen, initialMode]);
+  }, [isOpen]);
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  // Escape closes only while idle
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen && !submitting) onClose();
+    };
+    if (isOpen) window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, submitting, onClose]);
+
+  const passwordsMatch = confirmPassword.length === 0 || password === confirmPassword;
+  const canSubmit = useMemo(
+    () =>
+      fullName.trim().length >= 2 &&
+      email.trim().length > 0 &&
+      password.length >= 8 &&
+      password === confirmPassword &&
+      !submitting &&
+      !succeeded,
+    [fullName, email, password, confirmPassword, submitting, succeeded],
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loginIdentifier || !password) {
-      setStatus('error');
-      setErrorMessage('Please enter your Gmail / FocusLinks ID and password.');
+    if (!canSubmit) return;
+    if (password !== confirmPassword) {
+      setErrorMessage('Passwords do not match.');
       return;
     }
-
-    setStatus('verifying');
-
-    setTimeout(() => {
-      setStatus('success');
-      
-      let finalMembershipId = loginIdentifier.trim().toUpperCase();
-      if (!finalMembershipId.startsWith('FL-')) {
-        const randomNum = Math.floor(1000 + Math.random() * 9000);
-        finalMembershipId = `FL-${randomNum}-OD`;
-      }
-
-      setTimeout(() => {
-        onSuccess(finalMembershipId);
-        onClose();
-      }, 1500);
-    }, 2000);
-  };
-
-  const handleOnboardingNext = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName || !onboardingEmail) {
-      setStatus('error');
-      setErrorMessage('Please fill in your full name and practice email address.');
-      return;
-    }
-    setStatus('idle');
+    setSubmitting(true);
     setErrorMessage('');
-    setOnboardingStep(2);
-  };
-
-  const handleOnboardingSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docNumber) {
-      setStatus('error');
-      setErrorMessage('Please enter your Document or License number.');
-      return;
+    try {
+      const user = await register({
+        displayName: fullName.trim(),
+        email: email.trim(),
+        password,
+        roleId: profession || null,
+        membershipId: membershipIdInput.trim() || null,
+      });
+      // The pending record matches the one just stored — find it for export.
+      const pending = listPendingRegistrations().find((r) => r.id === user.id) ?? null;
+      setSessionUser(user);
+      setSucceeded(pending);
+    } catch (err) {
+      setErrorMessage(err instanceof AuthError ? err.message : 'Registration failed. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-    if (!uploadedFileName) {
-      setStatus('error');
-      setErrorMessage('Please upload or attach your Hospital/College ID card or License card file to complete the mandatory check.');
-      return;
-    }
-
-    setStatus('verifying');
-
-    setTimeout(() => {
-      setStatus('success');
-      const randomNum = Math.floor(1000 + Math.random() * 9000);
-      const generatedMembershipId = `FL-${randomNum}-OD`;
-
-      setTimeout(() => {
-        onSuccess(generatedMembershipId);
-        onClose();
-      }, 1500);
-    }, 2000);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      setUploadedFileName(file.name);
-      if (status === 'error') setStatus('idle');
-    }
-  };
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setUploadedFileName(e.target.files[0].name);
-      if (status === 'error') setStatus('idle');
-    }
-  };
-
-  const triggerMockFileAttach = () => {
-    setUploadedFileName('verification_card_scan.pdf');
-    if (status === 'error') setStatus('idle');
   };
 
   if (!isOpen) return null;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        {/* Backdrop filter blur */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={() => {
+          if (!submitting) onClose();
+        }}
+        className="fixed inset-0 bg-neutral-950/70 dark:bg-black/80 backdrop-blur-md transition-opacity"
+      />
+
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 15 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 15 }}
+        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+        className="relative w-full max-w-lg bg-white dark:bg-[#111117] rounded-3xl shadow-2xl border border-neutral-200/90 dark:border-neutral-800 overflow-hidden z-10 text-left my-8 max-h-[92vh] overflow-y-auto"
+      >
+        <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-emerald-500/10 via-blue-500/10 to-transparent rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-600 via-blue-600 to-indigo-500" />
+
+        <button
           onClick={onClose}
-          className="absolute inset-0 bg-black/60 backdrop-blur-md"
-        />
-
-        {/* Modal Dialog Window */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-          className="relative w-full max-w-md bg-white dark:bg-[#12121a] border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-2xl overflow-hidden text-left z-10"
+          disabled={submitting}
+          className="absolute top-5 right-5 h-9 w-9 rounded-full bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 z-20"
+          aria-label="Close dialog"
         >
-          {/* Top colored aesthetic bar */}
-          <div className="h-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500" />
+          <X className="h-4 w-4" />
+        </button>
 
-          {/* Close button */}
-          <button
-            onClick={onClose}
-            className="absolute top-5 right-5 h-8 w-8 rounded-full flex items-center justify-center text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="text-center space-y-2">
-              <div className="mx-auto h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-sm">
-                <ShieldCheck className="h-6 w-6" />
+        <div className="p-6 sm:p-8 pb-4">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="h-11 w-11 rounded-2xl bg-gradient-to-tr from-emerald-600 via-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
+              <IdCard className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-black text-neutral-900 dark:text-white tracking-tight">FocusLinks</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-900/60 uppercase tracking-wider">
+                  Free Verified ID
+                </span>
               </div>
-              <h3 className="text-xl font-extrabold text-neutral-900 dark:text-white">
-                {mode === 'login' ? 'Eye Care Professional Sign-In' : 'Clinical Membership Onboarding'}
-              </h3>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                {mode === 'login' 
-                  ? 'Verified eye care professionals only. Credential verification check active.' 
-                  : `Step ${onboardingStep} of 2: ${onboardingStep === 1 ? 'Clinical Profile Setup' : 'Mandatory ID Verification'}`}
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">{NETWORK_TAGLINE_SHORT}</p>
+            </div>
+          </div>
+
+          {succeeded ? (
+            <>
+              <h2 className="text-2xl font-black text-neutral-900 dark:text-white tracking-tight mt-4">
+                Registration Created
+              </h2>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
+                Your verified identity is queued. Save the registration file so a maintainer can merge
+                your credentials into the public database — after that you can sign in on any device.
               </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-2xl font-black text-neutral-900 dark:text-white tracking-tight mt-4">
+                Create Your Free Verified ID
+              </h2>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
+                Peer-verified identity for the entire eye care ecosystem. Your password is hashed with
+                bcrypt in-browser — we never see or store it in plain text.
+              </p>
+            </>
+          )}
+        </div>
+
+        {succeeded ? (
+          /* ---------------- SUCCESS STEP ---------------- */
+          <div className="px-6 sm:px-8 pb-8 space-y-4">
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-4 flex items-start gap-3">
+              <CheckCircleIcon />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
+                  Membership ID issued
+                </p>
+                <p className="font-mono text-lg font-black tracking-wider text-emerald-900 dark:text-emerald-100 mt-0.5">
+                  {succeeded.membershipId}
+                </p>
+                <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 mt-1 leading-relaxed">
+                  Pending maintainer merge into FocusLinks-DBv2. Until merged, this account works on
+                  this device only.
+                </p>
+              </div>
             </div>
 
-            {status === 'verifying' && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="py-12 flex flex-col items-center justify-center space-y-4 text-center"
-              >
-                <RefreshCw className="h-8 w-8 text-blue-600 animate-spin" />
-                <div className="space-y-1">
-                  <h4 className="text-sm font-bold text-neutral-900 dark:text-white">
-                    Verifying Credentials...
-                  </h4>
-                  <p className="text-xs text-neutral-400">
-                    Establishing a secure clinical handshake
-                  </p>
-                </div>
-              </motion.div>
-            )}
+            <button
+              type="button"
+              onClick={() => exportPendingRegistration(succeeded)}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#161622] hover:bg-neutral-50 dark:hover:bg-[#1a1a28] text-sm font-bold text-neutral-800 dark:text-neutral-200 transition-all cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Download registration file
+            </button>
 
-            {status === 'success' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="py-12 flex flex-col items-center justify-center space-y-4 text-center"
-              >
-                <div className="h-12 w-12 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-900 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                  <Check className="h-6 w-6" />
-                </div>
-                <div className="space-y-1">
-                  <h4 className="text-sm font-bold text-neutral-950 dark:text-emerald-400">
-                    Access Granted
-                  </h4>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Welcome to FocusLinks. Unlocking clinical workspace...
-                  </p>
-                </div>
-              </motion.div>
-            )}
-
-            {status !== 'verifying' && status !== 'success' && (
-              <>
-                {status === 'error' && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-600 dark:text-red-400 flex items-start gap-2.5"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{errorMessage}</span>
-                  </motion.div>
-                )}
-
-                {/* LOGIN FORM MODE */}
-                {mode === 'login' && (
-                  <form onSubmit={handleAuthSubmit} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                        Gmail or FocusLinks ID
-                      </label>
-                      <div className="relative">
-                        <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                        <input
-                          type="text"
-                          required
-                          value={loginIdentifier}
-                          onChange={(e) => {
-                            setLoginIdentifier(e.target.value);
-                            if (status === 'error') setStatus('idle');
-                          }}
-                          placeholder="doctor@gmail.com or FL-29841-OD"
-                          className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                        Password
-                      </label>
-                      <div className="relative">
-                        <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                        <input
-                          type="password"
-                          required
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                            if (status === 'error') setStatus('idle');
-                          }}
-                          placeholder="••••••••••••"
-                          className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full mt-2 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg shadow-blue-600/10 hover:shadow-blue-600/20 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <ShieldCheck className="h-4.5 w-4.5" />
-                      <span>Enter Workspace</span>
-                    </button>
-
-                    <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 text-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('onboarding');
-                          setOnboardingStep(1);
-                          setStatus('idle');
-                          setErrorMessage('');
-                        }}
-                        className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        Need a Free Clinical ID? Start Onboarding
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* ONBOARDING FLOW MODE */}
-                {mode === 'onboarding' && (
-                  <div className="space-y-4">
-                    {/* STEP 1: Clinical Profile info */}
-                    {onboardingStep === 1 && (
-                      <form onSubmit={handleOnboardingNext} className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Full Professional Name
-                          </label>
-                          <div className="relative">
-                            <User className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            <input
-                              type="text"
-                              required
-                              value={fullName}
-                              onChange={(e) => {
-                                setFullName(e.target.value);
-                                if (status === 'error') setStatus('idle');
-                              }}
-                              placeholder="Dr. Sarah Jenkins, OD"
-                              className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Practice Email (or Gmail)
-                          </label>
-                          <div className="relative">
-                            <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            <input
-                              type="email"
-                              required
-                              value={onboardingEmail}
-                              onChange={(e) => {
-                                setOnboardingEmail(e.target.value);
-                                if (status === 'error') setStatus('idle');
-                              }}
-                              placeholder="sarah.jenkins@gmail.com"
-                              className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Profession picker — declares WHO the member is in the eye care ecosystem */}
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                              Profession
-                            </label>
-                            {selectedRole ? (
-                              <span
-                                title={selectedRole.label}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${selectedRole.badgeClasses}`}
-                              >
-                                <selectedRole.icon className="h-3 w-3" />
-                                {selectedRole.short}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-semibold text-neutral-400 normal-case tracking-normal">
-                                All 12 eye care roles welcome
-                              </span>
-                            )}
-                          </div>
-                          <div className="relative">
-                            {selectedRole ? (
-                              <selectedRole.icon className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            ) : (
-                              <Users className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            )}
-                            <select
-                              value={profession}
-                              onChange={(e) => {
-                                setProfession(e.target.value as EcosystemRoleId | '');
-                                if (status === 'error') setStatus('idle');
-                              }}
-                              className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white appearance-none cursor-pointer"
-                            >
-                              <option value="" disabled>
-                                Select your profession…
-                              </option>
-                              {ECOSYSTEM_ROLES.map((role) => (
-                                <option key={role.id} value={role.id}>
-                                  {role.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Primary Specialized Focus
-                          </label>
-                          <div className="relative">
-                            <Building className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            <select
-                              value={specialty}
-                              onChange={(e) => setSpecialty(e.target.value)}
-                              className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white appearance-none"
-                            >
-                              <option value="Cornea and Scleral">Cornea and Scleral Contact Lenses</option>
-                              <option value="Glaucoma & Therapeutics">Glaucoma and Therapeutics</option>
-                              <option value="Pediatrics & Strabismus">Pediatrics and Strabismus</option>
-                              <option value="Neuro-Optometry">Neuro-Optometric Rehabilitation</option>
-                              <option value="General Practice">General Clinical Optometry</option>
-                              <option value="Optometry Student">Academic Student / Intern</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <button
-                          type="submit"
-                          className="w-full mt-2 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg shadow-blue-600/10 hover:shadow-blue-600/20 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
-                        >
-                          <span>Next: Document Verification</span>
-                        </button>
-                      </form>
-                    )}
-
-                    {/* STEP 2: ID Upload and verification Check */}
-                    {onboardingStep === 2 && (
-                      <form onSubmit={handleOnboardingSubmit} className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Mandatory Document Type
-                          </label>
-                          <select
-                            value={docType}
-                            onChange={(e) => setDocType(e.target.value)}
-                            className="w-full px-3.5 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                          >
-                            <option value="Hospital ID Card">Hospital ID Card</option>
-                            <option value="College ID Card">College ID Card (For Students)</option>
-                            <option value="Professional License ID">Professional License ID Card</option>
-                            <option value="Clinic Registration Certificate">Clinical Registration / Business Certificate</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Document / ID Serial Number
-                          </label>
-                          <div className="relative">
-                            <IdCard className="absolute left-3.5 top-3.5 h-4 w-4 text-neutral-400" />
-                            <input
-                              type="text"
-                              required
-                              value={docNumber}
-                              onChange={(e) => {
-                                setDocNumber(e.target.value);
-                                if (status === 'error') setStatus('idle');
-                              }}
-                              placeholder="Enter Serial, Card No or License ID"
-                              className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Interactive Drag and Drop Upload Area */}
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                            Upload Verification ID Card Image
-                          </label>
-                          
-                          <div
-                            onDragOver={handleDragOver}
-                            onDragLeave={handleDragLeave}
-                            onDrop={handleDrop}
-                            onClick={uploadedFileName ? undefined : triggerMockFileAttach}
-                            className={`border-2 border-dashed rounded-2xl p-5 text-center transition-all cursor-pointer ${
-                              isDragging 
-                                ? 'border-blue-500 bg-blue-50/20 dark:bg-blue-950/10' 
-                                : uploadedFileName 
-                                  ? 'border-emerald-500/40 bg-emerald-50/10 dark:bg-emerald-950/5' 
-                                  : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 bg-neutral-50/50 dark:bg-[#16161f]'
-                            }`}
-                          >
-                            {uploadedFileName ? (
-                              <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-400 p-2.5 rounded-xl text-xs font-semibold">
-                                <div className="flex items-center gap-2">
-                                  <FileCheck className="h-4.5 w-4.5 shrink-0" />
-                                  <span className="truncate max-w-[200px]">{uploadedFileName}</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setUploadedFileName('');
-                                  }}
-                                  className="text-neutral-400 hover:text-red-500 transition-colors p-1"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="space-y-2 text-neutral-500">
-                                <UploadCloud className="h-8 w-8 mx-auto text-neutral-400 animate-pulse" />
-                                <div className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                                  Drag and drop your ID Card scan here, or <span className="text-blue-600 hover:underline">click to attach</span>
-                                </div>
-                                <p className="text-[10px] text-neutral-400 leading-normal">
-                                  Supports PDF, JPG, PNG. Mandatory check for peer security clearance.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2.5 pt-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOnboardingStep(1);
-                              setStatus('idle');
-                            }}
-                            className="col-span-1 py-3 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold text-xs rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-all cursor-pointer text-center"
-                          >
-                            Back
-                          </button>
-                          
-                          <button
-                            type="submit"
-                            className="col-span-2 py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-blue-600/10 hover:shadow-blue-600/20 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer flex items-center justify-center gap-1.5"
-                          >
-                            <ShieldCheck className="h-4 w-4" />
-                            <span>Verify and Activate Membership</span>
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 text-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('login');
-                          setStatus('idle');
-                          setErrorMessage('');
-                        }}
-                        className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        Already have an active membership? Sign-In
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => sessionUser && onSuccess(sessionUser)}
+              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 via-blue-600 to-indigo-600 hover:from-emerald-500 hover:via-blue-500 hover:to-indigo-500 text-white text-sm font-bold shadow-lg shadow-blue-600/25 transition-all cursor-pointer"
+            >
+              Continue to your workspace
+              <ArrowRight className="h-4 w-4" />
+            </button>
           </div>
-        </motion.div>
-      </div>
+        ) : (
+          /* ---------------- REGISTRATION FORM ---------------- */
+          <form onSubmit={handleSubmit} className="px-6 sm:px-8 pb-6 space-y-4">
+            {/* Full name */}
+            <div>
+              <label htmlFor="fl-reg-name" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                Full Professional Name
+              </label>
+              <div className="relative">
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                <input
+                  id="fl-reg-name"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                  placeholder="Dr. Sarah Jenkins, OD"
+                  disabled={submitting}
+                  className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#161622] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white placeholder-neutral-400 transition-all outline-hidden disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            {/* Email */}
+            <div>
+              <label htmlFor="fl-reg-email" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                Professional Email
+              </label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                <input
+                  id="fl-reg-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                  placeholder="sarah.jenkins@clinic.org"
+                  disabled={submitting}
+                  className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#161622] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white placeholder-neutral-400 transition-all outline-hidden disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            {/* Profession picker */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="fl-reg-profession" className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
+                  Profession
+                </label>
+                {selectedRole ? (
+                  <span
+                    title={selectedRole.label}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${selectedRole.badgeClasses}`}
+                  >
+                    <selectedRole.icon className="h-3 w-3" />
+                    {selectedRole.short}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-neutral-400">All 12 eye care roles welcome</span>
+                )}
+              </div>
+              <div className="relative">
+                {selectedRole ? (
+                  <selectedRole.icon className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                ) : (
+                  <Users className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                )}
+                <select
+                  id="fl-reg-profession"
+                  value={profession}
+                  onChange={(e) => setProfession(e.target.value as EcosystemRoleId | '')}
+                  disabled={submitting}
+                  className="w-full pl-10 pr-9 py-3 bg-neutral-50 dark:bg-[#161622] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white transition-all outline-hidden appearance-none cursor-pointer disabled:opacity-60"
+                >
+                  <option value="">Select your profession (optional)…</option>
+                  {ECOSYSTEM_ROLES.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Password + confirm */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="fl-reg-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                  <input
+                    id="fl-reg-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    placeholder="8+ chars, letters + digits"
+                    disabled={submitting}
+                    className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#161622] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white placeholder-neutral-400 transition-all outline-hidden disabled:opacity-60"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="fl-reg-confirm" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                  <input
+                    id="fl-reg-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    placeholder="Repeat password"
+                    disabled={submitting}
+                    className={`w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#161622] border rounded-xl text-sm transition-all outline-hidden disabled:opacity-60 ${
+                      passwordsMatch
+                        ? 'border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 text-neutral-900 dark:text-white placeholder-neutral-400'
+                        : 'border-red-400 dark:border-red-800 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 text-neutral-900 dark:text-white placeholder-neutral-400'
+                    }`}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between text-[11px]">
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                tabIndex={-1}
+              >
+                {showPassword ? 'Hide passwords' : 'Show passwords'}
+              </button>
+              <span className={`font-semibold ${passwordsMatch ? 'text-neutral-400' : 'text-red-500'}`}>
+                {passwordsMatch ? '' : 'Passwords do not match'}
+              </span>
+            </div>
+
+            {/* Membership ID (optional) */}
+            <div>
+              <label htmlFor="fl-reg-mid" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                Membership ID <span className="font-normal text-neutral-400">(optional — auto-generated if blank)</span>
+              </label>
+              <div className="relative">
+                <IdCard className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                <input
+                  id="fl-reg-mid"
+                  type="text"
+                  value={membershipIdInput}
+                  onChange={(e) => {
+                    setMembershipIdInput(e.target.value.toUpperCase());
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                  placeholder="FL-1234-OD"
+                  disabled={submitting}
+                  className="w-full pl-10 pr-4 py-3 bg-neutral-50 dark:bg-[#161622] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm font-mono tracking-wider text-neutral-900 dark:text-white placeholder-neutral-400 transition-all outline-hidden disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            {/* Errors */}
+            <AnimatePresence>
+              {errorMessage && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-xs font-semibold text-red-700 dark:text-red-300"
+                  role="alert"
+                >
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <span>{errorMessage}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Submit */}
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 via-blue-600 to-indigo-600 hover:from-emerald-500 hover:via-blue-500 hover:to-indigo-500 text-white text-sm font-bold shadow-lg shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Hashing credentials (bcrypt cost-12)…
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4" />
+                  Create Free Verified ID
+                </>
+              )}
+            </button>
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#14141d] px-3.5 py-3 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+              <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-400" />
+              <p>
+                Registration records are queued locally and exportable for a maintainer to merge into
+                the public database — this is the current static-host flow and is documented in the
+                FocusLinks-DBv2 README.
+              </p>
+            </div>
+          </form>
+        )}
+      </motion.div>
     </AnimatePresence>
   );
 };
+
+function CheckCircleIcon() {
+  return (
+    <span className="h-9 w-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+      <Check className="h-5 w-5" />
+    </span>
+  );
+}

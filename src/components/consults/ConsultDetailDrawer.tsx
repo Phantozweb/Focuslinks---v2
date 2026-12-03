@@ -95,12 +95,12 @@ export const ConsultDetailDrawer: React.FC<ConsultDetailDrawerProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const sortedAnswers = [...question.answers].sort((a, b) => {
-    if (sortBy === 'upvotes') {
-      return (b.upvotes - b.downvotes) - (a.upvotes - a.downvotes);
-    }
-    return b.id.localeCompare(a.id);
-  });
+  const sortedAnswers =
+    sortBy === 'upvotes'
+      ? [...question.answers].sort((a, b) => (b.upvotes - b.downvotes) - (a.upvotes - a.downvotes))
+      : // "Recent" = insertion order reversed (answers arrive oldest-first);
+        // id string-compare is not a chronological order.
+        [...question.answers].reverse();
 
   const ticketCode = `INQ-${question.id.replace('q-', '').slice(0, 6).toUpperCase()}`;
 

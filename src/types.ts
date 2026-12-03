@@ -267,6 +267,8 @@ export interface CircleThread {
 export interface CircleChatMessage {
   id: string;
   circleId: string;
+  /** Channel the message belongs to; legacy rows without it render in the circle's first channel. */
+  channelId?: string;
   author: DoctorProfile;
   timestamp: string;
   text: string;

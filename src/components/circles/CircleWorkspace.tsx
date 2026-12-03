@@ -133,21 +133,30 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
 
   // Timer for voice note simulation
   useEffect(() => {
-    let interval: any;
+    let interval: number | undefined;
     if (isRecording) {
-      interval = setInterval(() => {
+      interval = window.setInterval(() => {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } else {
       setRecordingSeconds(0);
     }
-    return () => clearInterval(interval);
+    return () => {
+      if (interval !== undefined) window.clearInterval(interval);
+    };
   }, [isRecording]);
 
-  // Filter messages for current circle
+  // Filter messages for current circle AND the active channel. Legacy messages
+  // stored before per-channel routing (no channelId) fall back to the circle's
+  // first channel so history is never duplicated across every channel.
   const circleMessages = useMemo(() => {
-    return messages.filter((m) => m.circleId === circle.id || !m.circleId);
-  }, [messages, circle.id]);
+    const legacyChannelId = channels[0]?.id;
+    return messages.filter(
+      (m) =>
+        (m.circleId === circle.id || !m.circleId) &&
+        (m.channelId ? m.channelId === activeChannel?.id : activeChannel?.id === legacyChannelId)
+    );
+  }, [messages, circle.id, activeChannel, channels]);
 
   // Filter threads for current circle
   const circleThreads = useMemo(() => {
@@ -198,7 +207,10 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
       {/* Lightbox Modal */}
       <AnimatePresence>
         {lightboxImage && (
-          <div
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             onClick={() => setLightboxImage(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md cursor-zoom-out"
           >
@@ -224,14 +236,17 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                 Click background or close button to dismiss scan
               </span>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
       {/* Rules & Guidelines Modal */}
       <AnimatePresence>
         {showRulesModal && (
-          <div
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             onClick={() => setShowRulesModal(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           >
@@ -279,7 +294,7 @@ export const CircleWorkspace: React.FC<CircleWorkspaceProps> = ({
                 I Understand & Agree
               </button>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 

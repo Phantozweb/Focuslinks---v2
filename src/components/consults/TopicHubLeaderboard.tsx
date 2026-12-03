@@ -17,8 +17,8 @@ interface TopicHubLeaderboardProps {
   /** Hub whose board is shown (entries are pre-filtered by the parent). */
   topicId: string;
   topicName: string;
-  /** Every leaderboard row for this hub, across all periods. */
-  entries: TopicLeaderboardEntry[];
+  /** Every leaderboard row for this hub, across all periods. Null = loading. */
+  entries: TopicLeaderboardEntry[] | null;
 }
 
 type LeaderboardPeriod = TopicLeaderboardEntry['period'];
@@ -97,7 +97,7 @@ export const TopicHubLeaderboard: React.FC<TopicHubLeaderboardProps> = ({
 
   const ranked = useMemo(
     () =>
-      entries
+      (entries ?? [])
         .filter((entry) => entry.period === period)
         .sort((a, b) => b.points - a.points),
     [entries, period]
@@ -251,6 +251,18 @@ export const TopicHubLeaderboard: React.FC<TopicHubLeaderboardProps> = ({
       {/* ============================================================ */}
       {/* 2. PODIUM — top 3 (2 | 1 | 3 on sm+, stacked on mobile)      */}
       {/* ============================================================ */}
+      {entries === null ? (
+        <div className="space-y-3" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/60 animate-pulse"
+              style={{ animationDelay: `${i * 80}ms` }}
+            />
+          ))}
+        </div>
+      ) : (
+      <>
       <motion.ol
         variants={listVariants}
         initial="hidden"
@@ -388,6 +400,8 @@ export const TopicHubLeaderboard: React.FC<TopicHubLeaderboardProps> = ({
             <TrendBadge trend={myEntry.trend} />
           </div>
         </motion.div>
+      )}
+      </>
       )}
     </section>
   );

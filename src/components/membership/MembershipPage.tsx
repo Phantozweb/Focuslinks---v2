@@ -9,12 +9,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Sparkles,
-  Lock,
   Check,
   FileCheck,
-  UploadCloud,
-  Trash2,
-  RefreshCw,
   Eye,
   MessageSquare,
   BookOpen,
@@ -42,7 +38,7 @@ interface MembershipPageProps {
   onGetFreeId: () => void;
   isLoggedIn: boolean;
   currentUserMembershipId?: string;
-  onSuccessLogin?: (membershipId: string) => void;
+  currentUserName?: string;
 }
 
 interface PerkComparisonItem {
@@ -121,13 +117,37 @@ const COMPARISON_PERKS: PerkComparisonItem[] = [
   }
 ];
 
+/* Module-level FAQs — hoisted out of the component (was re-created every render). */
+const FAQS = [
+  {
+    q: 'Is FocusLinks membership genuinely free for eye care professionals?',
+    a: 'Yes, 100%. FocusLinks is structured as a non-commercial professional collective founded by clinicians, built for the entire eye care ecosystem. There are no monthly subscriptions, paywalled case discussions, or hidden fees. We believe peer clinical connection and patient co-management should be universally accessible.'
+  },
+  {
+    q: 'How does credential verification work, and why is it necessary?',
+    a: 'Because members discuss real clinical cases — anterior segment pathology, surgical planning, complex keratoconus management, and patient care workflows — keeping the community strictly verified eye care professionals is vital. We verify credentials against active state, national, and council registers (medical boards, optometry and dispensing councils, hospital credentialing offices) to ensure a secure, trusted peer environment.'
+  },
+  {
+    q: 'Can students, residents, and fellows across every discipline join?',
+    a: 'Absolutely. We have a dedicated Academic Track for students of optometry, ophthalmology, orthoptics, and vision science, plus interns, residents, and fellows. Trainees gain early exposure to rare clinical cases, diagnostic pearls, and mentorship from seasoned clinicians worldwide.'
+  },
+  {
+    q: 'How does FocusLinks handle patient privacy and clinical images?',
+    a: 'All clinical submissions, anterior segment photographs, and OCT scans must be fully de-identified in strict compliance with HIPAA (US), GDPR (EU), and equivalent international privacy standards. No patient names, birthdates, or identifying clinical markers are permitted.'
+  },
+  {
+    q: 'What is the long-term vision of FocusLinks?',
+    a: 'Our long-term target is to build an independent digital harbor for the entire eye care ecosystem: a platform that preserves the clinical autonomy of independent practices, facilitates cross-regional referrals and co-management, provides non-commercial clinical education, and unites colleagues across every discipline and the globe in genuine peer collaboration.'
+  }
+];
+
 export const MembershipPage: React.FC<MembershipPageProps> = ({
   onBackToHome,
   onEnterApp,
   onGetFreeId,
   isLoggedIn,
   currentUserMembershipId,
-  onSuccessLogin
+  currentUserName
 }) => {
   // Track selection state (Students & Residents vs Licensed Clinicians vs Fellows/Mentors)
   const [selectedCohort, setSelectedCohort] = useState<'student' | 'clinician' | 'fellow'>('clinician');
@@ -138,92 +158,10 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
   // FAQ accordion state
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
-  // Onboarding Form States
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [specialty, setSpecialty] = useState('Cornea & Specialty Lenses');
-  const [licenseType, setLicenseType] = useState('State/National License · Council Registration · Hospital Credential');
-  const [licenseNumber, setLicenseNumber] = useState('');
-  const [uploadedFileName, setUploadedFileName] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-  const [onboardingStatus, setOnboardingStatus] = useState<'idle' | 'submitting' | 'verifying_db' | 'generating_id' | 'success' | 'error'>('idle');
-  const [generatedId, setGeneratedId] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
+  const activeId = currentUserMembershipId || '';
+  const showConnectedIdCard = isLoggedIn;
 
-  // Handle Form Submission
-  const handleOnboardingSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !licenseNumber.trim()) {
-      setOnboardingStatus('error');
-      setErrorMessage('Please provide your full legal name, clinical email, and professional license or student registration number.');
-      return;
-    }
 
-    setErrorMessage('');
-    setOnboardingStatus('submitting');
-
-    setTimeout(() => {
-      setOnboardingStatus('verifying_db');
-      setTimeout(() => {
-        setOnboardingStatus('generating_id');
-        setTimeout(() => {
-          const randomNum = Math.floor(1000 + Math.random() * 9000);
-          const newId = `FL-${randomNum}-OD`;
-          setGeneratedId(newId);
-          setOnboardingStatus('success');
-
-          if (onSuccessLogin) {
-            onSuccessLogin(newId);
-          }
-        }, 1200);
-      }, 1200);
-    }, 1000);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      setUploadedFileName(file.name);
-      if (onboardingStatus === 'error') setOnboardingStatus('idle');
-    }
-  };
-
-  const activeId = currentUserMembershipId || generatedId;
-  const showConnectedIdCard = isLoggedIn || onboardingStatus === 'success';
-
-  const FAQS = [
-    {
-      q: 'Is FocusLinks membership genuinely free for eye care professionals?',
-      a: 'Yes, 100%. FocusLinks is structured as a non-commercial professional collective founded by clinicians, built for the entire eye care ecosystem. There are no monthly subscriptions, paywalled case discussions, or hidden fees. We believe peer clinical connection and patient co-management should be universally accessible.'
-    },
-    {
-      q: 'How does credential verification work, and why is it necessary?',
-      a: 'Because members discuss real clinical cases — anterior segment pathology, surgical planning, complex keratoconus management, and patient care workflows — keeping the community strictly verified eye care professionals is vital. We verify credentials against active state, national, and council registers (medical boards, optometry and dispensing councils, hospital credentialing offices) to ensure a secure, trusted peer environment.'
-    },
-    {
-      q: 'Can students, residents, and fellows across every discipline join?',
-      a: 'Absolutely. We have a dedicated Academic Track for students of optometry, ophthalmology, orthoptics, and vision science, plus interns, residents, and fellows. Trainees gain early exposure to rare clinical cases, diagnostic pearls, and mentorship from seasoned clinicians worldwide.'
-    },
-    {
-      q: 'How does FocusLinks handle patient privacy and clinical images?',
-      a: 'All clinical submissions, anterior segment photographs, and OCT scans must be fully de-identified in strict compliance with HIPAA (US), GDPR (EU), and equivalent international privacy standards. No patient names, birthdates, or identifying clinical markers are permitted.'
-    },
-    {
-      q: 'What is the long-term vision of FocusLinks?',
-      a: 'Our long-term target is to build an independent digital harbor for the entire eye care ecosystem: a platform that preserves the clinical autonomy of independent practices, facilitates cross-regional referrals and co-management, provides non-commercial clinical education, and unites colleagues across every discipline and the globe in genuine peer collaboration.'
-    }
-  ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-8 sm:py-14 text-left relative overflow-x-clip selection:bg-blue-600 selection:text-white">
@@ -330,18 +268,18 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
               <div className="space-y-3.5 my-6">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider">Member Name</span>
-                  <p className="text-lg font-bold text-white tracking-tight">{fullName || 'Verified Eye Care Professional'}</p>
+                  <p className="text-lg font-bold text-white tracking-tight">{currentUserName || 'FocusLinks Member'}</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 pt-2 border-t border-neutral-800/80">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider">Primary Specialty</span>
-                    <p className="text-xs font-semibold text-neutral-300">{specialty}</p>
+                    <p className="text-xs font-semibold text-neutral-300">—</p>
                   </div>
                   <div>
                     <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider">FocusLinks Key ID</span>
                     <p className="text-xs font-mono font-bold text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 w-fit">
-                      {activeId || 'FL-3982-OD'}
+                      {activeId || '—'}
                     </p>
                   </div>
                 </div>
@@ -913,7 +851,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
         </div>
       </div>
 
-      {/* SECTION: REAL VETTING / ONBOARDING FORM AREA (Clean & Professional) */}
+      {/* SECTION: VERIFICATION GATEWAY — routes to the real registration flow */}
       {!showConnectedIdCard && (
         <div className="max-w-3xl mx-auto bg-white dark:bg-[#111117] border border-neutral-200 dark:border-neutral-800/90 rounded-3xl p-6 sm:p-10 shadow-sm space-y-6 relative mb-14">
           <div className="space-y-1.5 text-center sm:text-left">
@@ -929,191 +867,29 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
             </p>
           </div>
 
-          <form onSubmit={handleOnboardingSubmit} className="space-y-4">
-            {onboardingStatus === 'error' && (
-              <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 font-semibold">
-                {errorMessage}
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#14141d] p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="h-9 w-9 rounded-xl bg-blue-600/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <FileCheck className="h-5 w-5" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-neutral-900 dark:text-white">One secure registration flow</p>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                  Your name, professional email and a password — the password is hashed in-browser with
+                  bcrypt cost-12 and queued for a maintainer to merge into the FocusLinks-DBv2 credential
+                  store. Membership IDs (FL-XXXX-OD) are issued and uniqueness-checked automatically.
+                </p>
               </div>
-            )}
-
-            {/* Progress Vetting Screen */}
-            {(onboardingStatus === 'submitting' || onboardingStatus === 'verifying_db' || onboardingStatus === 'generating_id') && (
-              <div className="py-10 text-center space-y-3 bg-neutral-50 dark:bg-[#161621] border border-neutral-200 dark:border-neutral-800 rounded-2xl">
-                <RefreshCw className="h-7 w-7 text-blue-600 animate-spin mx-auto" />
-                <div className="space-y-1">
-                  <h4 className="text-sm font-bold text-neutral-900 dark:text-white">
-                    {onboardingStatus === 'submitting' && 'Validating professional submission details...'}
-                    {onboardingStatus === 'verifying_db' && 'Cross-referencing credential against professional registers...'}
-                    {onboardingStatus === 'generating_id' && 'Issuing cryptographic FocusLinks Practitioner ID...'}
-                  </h4>
-                  <p className="text-[11px] text-neutral-400">
-                    FocusLinks verified practitioner network validation active
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {onboardingStatus !== 'submitting' && onboardingStatus !== 'verifying_db' && onboardingStatus !== 'generating_id' && (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Name Input */}
-                  <div className="space-y-1 text-left">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                      Full Legal / Professional Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => {
-                        setFullName(e.target.value);
-                        if (onboardingStatus === 'error') setOnboardingStatus('idle');
-                      }}
-                      placeholder="e.g. Dr. Jennifer Hayes"
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white font-medium"
-                    />
-                  </div>
-
-                  {/* Email Input */}
-                  <div className="space-y-1 text-left">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                      Practice or Clinical Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        if (onboardingStatus === 'error') setOnboardingStatus('idle');
-                      }}
-                      placeholder="e.g. jhayes@hayesvisioncenter.com"
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white font-medium"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Specialty Area */}
-                  <div className="space-y-1 text-left">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                      Primary Specialty or Discipline
-                    </label>
-                    <select
-                      value={specialty}
-                      onChange={(e) => setSpecialty(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white font-semibold"
-                    >
-                      <option value="Cornea & Specialty Lenses">Cornea & Specialty Scleral Lenses</option>
-                      <option value="Myopia Management & Ortho-K">Myopia Management & Ortho-K</option>
-                      <option value="Glaucoma & Anterior Segment">Glaucoma & Anterior Segment Disease</option>
-                      <option value="Dry Eye & Ocular Surface">Dry Eye & Ocular Surface Disease</option>
-                      <option value="Neuro-Optometry & Rehabilitation">Neuro-Optometric Rehabilitation</option>
-                      <option value="Comprehensive Clinical Practice">Comprehensive Independent Practice</option>
-                      <option value="Retina & Surgical Eye Care">Retina & Surgical Eye Care</option>
-                      <option value="Ophthalmic Nursing & Imaging">Ophthalmic Nursing, Orthoptics & Imaging</option>
-                      <option value="Research & Academic Faculty">Research & Academic Faculty</option>
-                      <option value="Academic Student / Resident">Academic Student / Resident</option>
-                    </select>
-                  </div>
-
-                  {/* Vetting Document Type */}
-                  <div className="space-y-1 text-left">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                      Verification Credential Type
-                    </label>
-                    <select
-                      value={licenseType}
-                      onChange={(e) => setLicenseType(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white font-semibold"
-                    >
-                      <option value="State/National License · Council Registration · Hospital Credential">State / National License · Council Registration · Hospital Credential</option>
-                      <option value="Dispensing Registration (GOC/ABO/NCLE)">Dispensing & Optical Registration (GOC, ABO, NCLE)</option>
-                      <option value="Nursing & Allied Credential (JCAHPO/ASORN)">Nursing & Allied Health Credential (JCAHPO, ASORN, CO)</option>
-                      <option value="Academic Institution / Student ID">College / University Student or Resident ID</option>
-                      <option value="Fellowship or Research Credential (FAAO/FCOVD)">Fellowship or Research Credential (FAAO, FCOVD, PhD)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* License/Serial Input */}
-                <div className="space-y-1 text-left">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                    License / Registration / Student ID Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={licenseNumber}
-                    onChange={(e) => {
-                      setLicenseNumber(e.target.value);
-                      if (onboardingStatus === 'error') setOnboardingStatus('idle');
-                    }}
-                    placeholder="e.g. OD-48192-MA, MD-77410-NY, GOC-01-29184, or STU-88219"
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200 dark:border-neutral-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all dark:text-white font-medium"
-                  />
-                </div>
-
-                {/* Upload Verification Document */}
-                <div className="space-y-1 text-left">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
-                    Verification Document / ID Card Scan (Optional for Pre-vetting)
-                  </label>
-                  
-                  <div
-                    onDragOver={handleDragOver}
-                    onDragLeave={handleDragLeave}
-                    onDrop={handleDrop}
-                    onClick={uploadedFileName ? undefined : () => setUploadedFileName('license_verification_copy.png')}
-                    className={`border border-dashed rounded-xl p-5 text-center transition-all cursor-pointer ${
-                      isDragging 
-                        ? 'border-blue-500 bg-blue-50/20 dark:bg-blue-950/10' 
-                        : uploadedFileName 
-                          ? 'border-emerald-500/40 bg-emerald-50/10 dark:bg-emerald-950/5' 
-                          : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 bg-neutral-50/40 dark:bg-[#15151e]'
-                    }`}
-                  >
-                    {uploadedFileName ? (
-                      <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-400 p-2.5 rounded-lg text-xs font-semibold">
-                        <div className="flex items-center gap-2">
-                          <FileCheck className="h-4 w-4 shrink-0" />
-                          <span className="truncate max-w-[220px]">{uploadedFileName}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setUploadedFileName('');
-                          }}
-                          className="text-neutral-400 hover:text-red-500 transition-colors p-1"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-1 text-neutral-500">
-                        <UploadCloud className="h-6 w-6 mx-auto text-neutral-400" />
-                        <div className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                          Drop photo of your license or ID card here, or <span className="text-blue-600 hover:underline">click to attach file</span>
-                        </div>
-                        <p className="text-[10px] text-neutral-400">
-                          PDF, JPG, PNG accepted. Stored securely and de-identified.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/15 hover:shadow-blue-600/25 transition-all hover:scale-[1.005] active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 mt-2"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Verify Clinical Credentials & Issue FocusLinks Pass</span>
-                </button>
-              </>
-            )}
-          </form>
+            </div>
+            <button
+              type="button"
+              onClick={onGetFreeId}
+              className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/15 hover:shadow-blue-600/25 transition-all hover:scale-[1.005] active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>Start Free Verified Registration</span>
+            </button>
+          </div>
         </div>
       )}
 

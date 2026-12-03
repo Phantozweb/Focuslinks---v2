@@ -37,7 +37,7 @@ export const AnnouncementsSection: React.FC = () => {
       category: "platform",
       badge: "Feature Release",
       title: "Specialty Consult Hubs Are Live",
-      description: "Nineteen topic hubs across six categories — from Anterior Segment to Practice & Tech — each with its own feed, Q&A, and community leaderboard. Join a hub and start the conversation.",
+      description: "Twenty-two topic hubs across six categories — from Anterior Segment to Practice & Tech — each with its own feed, Q&A, and community leaderboard. Join a hub and start the conversation.",
       date: "Sep 18, 2026",
       readTime: "3 min read",
       author: "FocusLinks Team",

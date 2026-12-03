@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Star,
   Users,
@@ -10,12 +10,8 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
-import {
-  ACADEMY_CATEGORIES,
-  ACADEMY_COURSES,
-  memberAvatar,
-  type AcademyCategory
-} from './communityData';
+import { useAcademyCourses, useMemberAvatarMap, DbSkeleton, DbErrorNote } from './communityDb';
+import type { AcademyCategory } from './communityData';
 
 const LEVEL_STYLES: Record<string, string> = {
   Foundation: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900/60',
@@ -24,21 +20,28 @@ const LEVEL_STYLES: Record<string, string> = {
 };
 
 const AcademyView: React.FC = () => {
+  const { courses, categories, loading, error } = useAcademyCourses();
+  const { avatarFor } = useMemberAvatarMap();
   const [category, setCategory] = useState<AcademyCategory | 'All'>('All');
   const [level, setLevel] = useState<'All' | 'Foundation' | 'Intermediate' | 'Advanced'>('All');
-  const [enrolledIds, setEnrolledIds] = useState<Set<string>>(
-    new Set(ACADEMY_COURSES.filter((c) => c.myProgress).map((c) => c.id))
-  );
+  const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
+
+  // Seed the enrolled set from the DB-loaded courses once they arrive.
+  useEffect(() => {
+    if (courses.length > 0) {
+      setEnrolledIds(new Set(courses.filter((c) => c.myProgress).map((c) => c.id)));
+    }
+  }, [courses]);
 
   const filtered = useMemo(
     () =>
-      ACADEMY_COURSES.filter(
+      courses.filter(
         (c) => (category === 'All' || c.category === category) && (level === 'All' || c.level === level)
       ),
-    [category, level]
+    [courses, category, level]
   );
 
-  const inProgress = ACADEMY_COURSES.filter((c) => (c.myProgress ?? 0) > 0);
+  const inProgress = courses.filter((c) => (c.myProgress ?? 0) > 0);
 
   const toggleEnroll = (id: string) => {
     setEnrolledIds((prev) => {
@@ -50,7 +53,14 @@ const AcademyView: React.FC = () => {
   };
 
   const facetCount = (cat: AcademyCategory | 'All') =>
-    cat === 'All' ? ACADEMY_COURSES.length : ACADEMY_COURSES.filter((c) => c.category === cat).length;
+    cat === 'All' ? courses.length : courses.filter((c) => c.category === cat).length;
+
+  if (loading) {
+    return <DbSkeleton rows={4} />;
+  }
+  if (error) {
+    return <DbErrorNote error={error} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -76,7 +86,7 @@ const AcademyView: React.FC = () => {
           </div>
           <div className="flex gap-4 sm:gap-5">
             <div>
-              <p className="text-lg font-black text-neutral-900 dark:text-white">{ACADEMY_COURSES.length}</p>
+              <p className="text-lg font-black text-neutral-900 dark:text-white">{courses.length}</p>
               <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Courses</p>
             </div>
             <div>
@@ -134,7 +144,7 @@ const AcademyView: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 w-20 shrink-0">Field</span>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {(['All', ...ACADEMY_CATEGORIES] as const).map((cat) => (
+            {(['All', ...categories] as const).map((cat) => (
               <button
                 key={cat}
                 onClick={() => setCategory(cat)}
@@ -226,7 +236,7 @@ const AcademyView: React.FC = () => {
                 {/* Instructor */}
                 <div className="flex items-center gap-2 pt-1">
                   <DoctorAvatar
-                    src={memberAvatar(course.instructor.name)}
+                    src={avatarFor(course.instructor.name)}
                     alt={course.instructor.name}
                     profession={course.instructor.profession}
                     className="h-7 w-7 rounded-full"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Stethoscope, Sparkles, Send, Tag, AlertCircle, Camera, Check } from 'lucide-react';
 import { QuestionTopic, DoctorProfile, ClinicalQuestion } from '../../types';
 
@@ -39,13 +39,30 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
   // Image URL
   const [imageUrl, setImageUrl] = useState('');
 
-  if (!isOpen) return null;
+  // Reset every field when the modal opens — values must never persist
+  // across submissions.
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle('');
+    setTopicId(topics[0]?.id ?? '');
+    setContent('');
+    setUrgency('case-consult');
+    setTagsInput('');
+    setPatientAgeSex('');
+    setVisualAcuity('');
+    setIntraocularPressure('');
+    setInstrumentUsed('');
+    setMedicalHistory('');
+    setImageUrl('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
 
     const selectedTopic = topics.find((t) => t.id === topicId) || topics[0];
+    if (!selectedTopic) return;
     const tags = tagsInput
       .split(',')
       .map((t) => t.trim().replace(/^#/, ''))
@@ -75,6 +92,11 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
 
     onClose();
   };
+
+  // Closed modals must render nothing — without this gate the overlay
+  // covers the whole page even when isOpen is false (regression from the
+  // field-reset fix; the original component early-returned here).
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -160,7 +182,7 @@ export const AskConsultModal: React.FC<AskConsultModalProps> = ({
               </label>
               <select
                 value={urgency}
-                onChange={(e) => setUrgency(e.target.value as any)}
+                onChange={(e) => setUrgency(e.target.value as 'routine' | 'urgent' | 'case-consult' | 'grand-rounds')}
                 className="w-full px-3 py-2 text-sm rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#16161b] text-neutral-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer font-medium"
               >
                 <option value="case-consult">Clinical Consult (Standard 24h)</option>

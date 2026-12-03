@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, BarChart2, Plus } from 'lucide-react';
 import { OdGroup, DoctorProfile, CircleThread, CircleChatMessage, ClinicalEvent } from '../types';
-import { MOCK_CIRCLE_THREADS, MOCK_CIRCLE_MESSAGES, OTHER_DOCTORS, MOCK_CLINICAL_EVENTS } from '../data/mockData';
+import { useCollection } from '../lib/db/useCollection';
+import { resolveMedia } from '../lib/db/client';
+import { createTransientProfile } from '../lib/db/hydrate';
 import { CirclesHub } from './circles/CirclesHub';
 import { CircleWorkspace } from './circles/CircleWorkspace';
 import { ProposeCircleModal } from './circles/ProposeCircleModal';
@@ -24,11 +26,48 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
   // Navigation State: null = Circles & Communities Hub (Facebook Groups style), string = Nested Workspace (Discord style)
   const [activeCircleId, setActiveCircleId] = useState<string | null>(null);
 
-  // Local state for groups, messages, and grand rounds threads
-  const [groupsList, setGroupsList] = useState<OdGroup[]>(groups);
-  const [messages, setMessages] = useState<CircleChatMessage[]>(MOCK_CIRCLE_MESSAGES);
-  const [threads, setThreads] = useState<CircleThread[]>(MOCK_CIRCLE_THREADS);
-  const [events, setEvents] = useState<ClinicalEvent[]>(MOCK_CLINICAL_EVENTS);
+  // Join state lives in the App's `groups` array (single source of truth, mutated
+  // through onJoinToggle). Only circles proposed in this session stay local.
+  const [proposedGroups, setProposedGroups] = useState<OdGroup[]>([]);
+  const groupsList = React.useMemo(() => [...proposedGroups, ...groups], [proposedGroups, groups]);
+  const [messages, setMessages] = useState<CircleChatMessage[]>([]);
+  const [threads, setThreads] = useState<CircleThread[]>([]);
+  const [events, setEvents] = useState<ClinicalEvent[]>([]);
+  const [roster, setRoster] = useState<DoctorProfile[]>([]);
+
+  // Circle threads / messages / events load from FocusLinks-DBv2; author refs
+  // hydrate against the live directory.
+  const directoryFile = useCollection<{ members: DoctorProfile[] }>('directory/members.json');
+  const threadsFile = useCollection<{ threads: Array<Omit<CircleThread, 'author'> & { authorId: string | null }> }>('circles/threads.json');
+  const messagesFile = useCollection<{ messages: Array<Omit<CircleChatMessage, 'author'> & { authorId: string | null }> }>('circles/messages.json');
+  const eventsFile = useCollection<{ events: ClinicalEvent[] }>('events/events.json');
+
+  useEffect(() => {
+    const memberRows = directoryFile.data?.members ?? [];
+    const memberById = new Map(memberRows.map((m) => [m.id, m]));
+    const fallbackAuthor = createTransientProfile({ name: 'FocusLinks Member' });
+    const withAuthor = <T extends { authorId: string | null }>(
+      row: T,
+    ): Omit<T, 'authorId'> & { author: DoctorProfile } => {
+      const { authorId, ...rest } = row;
+      return { ...rest, author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor };
+    };
+
+    if (memberRows.length) {
+      setRoster(
+        memberRows
+          .map((m) => ({
+            ...m,
+            avatar: resolveMedia(m.avatar) ?? m.avatar,
+            bannerImage: resolveMedia(m.bannerImage) ?? m.bannerImage,
+          }))
+          .filter((m) => m.id !== currentUser.id),
+      );
+    }
+    if (threadsFile.data) setThreads(threadsFile.data.threads.map(withAuthor));
+    if (messagesFile.data) setMessages(messagesFile.data.messages.map(withAuthor));
+    if (eventsFile.data) setEvents(eventsFile.data.events);
+  }, [directoryFile.data, threadsFile.data, messagesFile.data, eventsFile.data, currentUser.id]);
 
   // Modals state
   const [isProposeModalOpen, setIsProposeModalOpen] = useState(false);
@@ -70,17 +109,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
   };
 
   const handleToggleJoin = (groupId: string) => {
-    setGroupsList((prev) =>
-      prev.map((g) =>
-        g.id === groupId
-          ? {
-              ...g,
-              isJoined: !g.isJoined,
-              membersCount: g.isJoined ? g.membersCount - 1 : g.membersCount + 1,
-            }
-          : g
-      )
-    );
+    // App owns isJoined/membersCount — never keep a diverging local copy.
     onJoinToggle(groupId);
   };
 
@@ -89,6 +118,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
     const newMsg: CircleChatMessage = {
       id: `cm-${Date.now()}`,
       circleId: activeCircle.id,
+      channelId,
       author: currentUser,
       timestamp: 'Just now',
       text,
@@ -102,6 +132,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
     const newMsg: CircleChatMessage = {
       id: `cm-${Date.now()}`,
       circleId: activeCircle.id,
+      channelId,
       author: currentUser,
       timestamp: 'Just now',
       text: '🎙️ Clinical Voice Pearl from chairside consult:',
@@ -212,6 +243,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
     const newMsg: CircleChatMessage = {
       id: `cm-${Date.now()}`,
       circleId: activeCircle.id,
+      channelId: activeCircle.channels?.[0]?.id,
       author: currentUser,
       timestamp: 'Just now',
       text: '📊 Live Community Clinical Decision Poll:',
@@ -239,7 +271,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
 
   const handleProposeCircleSubmit = (newCircle: Partial<OdGroup>) => {
     const fullCircle = newCircle as OdGroup;
-    setGroupsList((prev) => [fullCircle, ...prev]);
+    setProposedGroups((prev) => [fullCircle, ...prev]);
     setActiveCircleId(fullCircle.id);
   };
 
@@ -248,7 +280,10 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
       {/* Create Poll Modal */}
       <AnimatePresence>
         {isCreatePollOpen && (
-          <div
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             onClick={() => setIsCreatePollOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           >
@@ -347,7 +382,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
                 </div>
               </form>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -402,7 +437,7 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
             <CircleWorkspace
               circle={activeCircle}
               currentUser={currentUser}
-              allDoctors={OTHER_DOCTORS}
+              allDoctors={roster}
               messages={messages}
               threads={threads}
               onBackToHub={handleBackToHub}

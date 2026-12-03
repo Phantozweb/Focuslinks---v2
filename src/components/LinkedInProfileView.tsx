@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -84,6 +84,13 @@ const firstNameOf = (name: string): string => {
   return parts[0] ?? name;
 };
 
+/** Greeting derived from the profile's real name ("Dr. Amara Thorne" → "Dr. Thorne"). */
+const greetingNameOf = (name: string): string => {
+  const parts = name.split(' ').filter(Boolean);
+  const last = parts.length > 1 ? parts[parts.length - 1] : name;
+  return `Dr. ${last}`;
+};
+
 interface LinkedInProfileViewProps {
   profile: DoctorProfile;
   isCurrentUser: boolean;
@@ -116,7 +123,21 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   const [showConsultModal, setShowConsultModal] = useState(false);
   const [consultSent, setConsultSent] = useState(false);
   const [consultSubject, setConsultSubject] = useState('Scleral Lens Consultation / Referral');
-  const [consultNote, setConsultNote] = useState('Hello Dr. Vance, I would like to refer a 38yo patient with severe pellucid marginal degeneration for custom scleral fitting...');
+  const [consultNote, setConsultNote] = useState(() =>
+    `Hello ${greetingNameOf(profile.name)}, I would like to refer a 38yo patient with severe pellucid marginal degeneration for custom scleral fitting...`
+  );
+
+  // This component is reused without a key when navigating between members —
+  // reset all per-profile interaction state on member change.
+  useEffect(() => {
+    setIsConnected(false);
+    setConnectionCount(profile.connectionsCount);
+    setNetworkConnectedIds(new Set());
+    setConsultSent(false);
+    setShowConsultModal(false);
+    setConsultSubject('Scleral Lens Consultation / Referral');
+    setConsultNote(`Hello ${greetingNameOf(profile.name)}, I would like to refer a 38yo patient with severe pellucid marginal degeneration for custom scleral fitting...`);
+  }, [profile.id, profile.name, profile.connectionsCount]);
 
   const handleToggleConnect = () => {
     if (isConnected) {
@@ -195,7 +216,9 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                 My Verified Profile
               </p>
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                ID: <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">{profile.membershipId || 'FL-29841-OD'}</span> • License: <span className="font-mono font-medium">{profile.licenseNumber || 'OPT-29841-CA'}</span> • {profile.licenseState || 'California Board of Optometry'}
+                ID: <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">{profile.membershipId || '—'}</span>{profile.licenseNumber ? (
+                  <> • License: <span className="font-mono font-medium">{profile.licenseNumber}</span>{profile.licenseState ? ` • ${profile.licenseState}` : ''}</>
+                ) : null}
               </p>
             </div>
           </div>

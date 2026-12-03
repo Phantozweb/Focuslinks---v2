@@ -361,7 +361,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </p>
                 <div className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-semibold">
                   <ShieldCheck className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{currentUser.membershipId || 'FL-29841-OD'}</span>
+                  <span className="truncate">{currentUser.membershipId || '—'}</span>
                 </div>
               </div>
             </button>

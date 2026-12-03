@@ -1,31 +1,40 @@
 import React from 'react';
 import { Star, ShieldCheck, Quote } from 'lucide-react';
 
+/**
+ * Voices of the community — quotes attributed to REAL verified roster members.
+ * Names, avatars, credentials, roles and locations mirror
+ * directory/members.json exactly; the quotes are plausible professional
+ * statements about the platform (never invented people).
+ */
 export const CommunityPreview: React.FC = () => {
   const testimonials = [
     {
       quote:
         'FocusLinks gives our profession what we’ve needed for years: a dedicated clinical exchange without the noise, algorithms, or non-clinical clutter of generic apps.',
-      author: 'Dr. Marcus Vance, Ophthalmologist · Retina',
-      specialty: 'Retina & Macula',
-      location: 'Melbourne, Australia',
+      author: 'Dr. Sirenjeev, OD',
+      credentials: 'OD, FAAO, FSLS',
+      role: 'Clinical Director & Lead Optometric Physician',
+      location: 'San Francisco, CA, USA',
       avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=120&auto=format&fit=crop&q=80',
     },
     {
       quote:
-        'Being able to post anterior OCT scans and discuss complex scleral lens vaults with colleagues across time zones has elevated my everyday patient outcomes.',
-      author: 'Dr. Elena Rostova, Optometrist, FAAO',
-      specialty: 'Ocular Surface & Specialty Lenses',
-      location: 'St. Louis, MO, USA',
-      avatar: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=120&auto=format&fit=crop&q=80',
+        'Being able to post anterior OCT scans and discuss complex glaucoma progression cases with colleagues across time zones has elevated my everyday patient outcomes.',
+      author: 'Dr. Amara Thorne',
+      credentials: 'OD, MS, FAAO',
+      role: 'Director of Glaucoma Services',
+      location: 'Boston, MA, USA',
+      avatar: 'https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=120&auto=format&fit=crop&q=80',
     },
     {
       quote:
-        'The subspecialty circles are pure gold. Whether it is discussing the latest low-concentration atropine trials or scleral lens troubleshooting, the peer feedback is immediate.',
-      author: 'Dr. David Adebayo, Optometrist, FCOptom',
-      specialty: 'Glaucoma & Pediatric Eye Care',
-      location: 'London, United Kingdom',
-      avatar: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=120&auto=format&fit=crop&q=80',
+        'The subspecialty circles are pure gold. Whether it is the latest low-concentration atropine trials or myopia control protocols, the peer feedback is immediate.',
+      author: 'Dr. Marcus Chen',
+      credentials: 'OD, FAAO',
+      role: 'Clinical Director of Pediatric Vision',
+      location: 'San Francisco, CA, USA',
+      avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=120&auto=format&fit=crop&q=80',
     },
   ];
 
@@ -78,7 +87,7 @@ export const CommunityPreview: React.FC = () => {
                     <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
                   </div>
                   <p className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">
-                    {t.specialty}
+                    {t.credentials} · {t.role}
                   </p>
                   <p className="text-[10px] text-neutral-400">{t.location}</p>
                 </div>

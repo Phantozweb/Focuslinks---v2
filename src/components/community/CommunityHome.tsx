@@ -17,15 +17,18 @@ import {
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import { ECOSYSTEM_STATS } from '../../data/ecosystem';
 import {
-  ACADEMY_COURSES,
-  COMMUNITY_RESOURCES,
-  COMMUNITY_STATS,
-  LIBRARY_AUDIOBOOKS,
-  LIBRARY_NOTES,
-  WEBINARS,
-  memberAvatar,
-  type CommunitySection
-} from './communityData';
+  useAcademyCourses,
+  useWebinars,
+  useLabPrograms,
+  useLibraryNotes,
+  useLibraryAudiobooks,
+  useCommunityResources,
+  useCommunityStats,
+  useMemberAvatarMap,
+  DbSkeleton,
+  DbErrorNote,
+} from './communityDb';
+import type { CommunitySection } from './communityData';
 import { artworkFor, epCode, getCatalog, type FocusCastEpisode } from './focuscast';
 
 interface CommunityHomeProps {
@@ -33,61 +36,73 @@ interface CommunityHomeProps {
 }
 
 const SECTION_TILES: {
-  id: CommunitySection;
+  id: Exclude<CommunitySection, 'home'>;
   label: string;
   blurb: string;
   icon: React.ComponentType<{ className?: string }>;
   gradient: string;
-  count: string;
 }[] = [
   {
     id: 'academy',
     label: 'Academy',
     blurb: 'Peer-taught courses with real CE credit — from scleral fits to precepting.',
     icon: GraduationCap,
-    gradient: 'from-emerald-500 via-teal-500 to-cyan-500',
-    count: `${ACADEMY_COURSES.length} courses`
+    gradient: 'from-emerald-500 via-teal-500 to-cyan-500'
   },
   {
     id: 'library',
     label: 'Library',
     blurb: 'The Focus Cast podcast, study notes, wall charts and member audiobooks.',
     icon: BookOpen,
-    gradient: 'from-violet-500 via-purple-500 to-fuchsia-500',
-    count: '300+ items'
+    gradient: 'from-violet-500 via-purple-500 to-fuchsia-500'
   },
   {
     id: 'webinars',
     label: 'Webinars',
     blurb: 'Live grand rounds, evidence reviews and career panels with Q&A.',
     icon: Radio,
-    gradient: 'from-rose-500 via-red-400 to-orange-400',
-    count: `${WEBINARS.filter((w) => w.status === 'upcoming').length} upcoming`
+    gradient: 'from-rose-500 via-red-400 to-orange-400'
   },
   {
     id: 'labs',
     label: 'Labs',
     blurb: 'Beta products, validation studies and pilots run by community members.',
     icon: FlaskConical,
-    gradient: 'from-amber-500 via-orange-500 to-rose-400',
-    count: '6 programs'
+    gradient: 'from-amber-500 via-orange-500 to-rose-400'
   },
   {
     id: 'resources',
     label: 'Resources',
     blurb: 'The shared drawer: consent packs, checklists, handouts and templates.',
     icon: FolderOpen,
-    gradient: 'from-cyan-500 via-sky-500 to-blue-500',
-    count: `${COMMUNITY_RESOURCES.length} downloads`
+    gradient: 'from-cyan-500 via-sky-500 to-blue-500'
   }
 ];
 
 const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
-  const nextWebinar = WEBINARS.find((w) => w.status === 'upcoming')!;
-  const inProgress = ACADEMY_COURSES.filter((c) => (c.myProgress ?? 0) > 0);
-  const freshNotes = LIBRARY_NOTES.slice(0, 2);
-  const freshAudio = LIBRARY_AUDIOBOOKS.slice(0, 1);
+  const { courses, loading: coursesLoading, error: coursesError } = useAcademyCourses();
+  const { webinars, loading: webinarsLoading, error: webinarsError } = useWebinars();
+  const { labs, loading: labsLoading, error: labsError } = useLabPrograms();
+  const { notes, loading: notesLoading, error: notesError } = useLibraryNotes();
+  const { audiobooks, loading: audioLoading, error: audioError } = useLibraryAudiobooks();
+  const { resources, loading: resLoading, error: resError } = useCommunityResources();
+  const { stats, loading: statsLoading, error: statsError } = useCommunityStats();
+  const { avatarFor } = useMemberAvatarMap();
+
+  // Null-safe: fall back to a calm empty state when nothing is scheduled.
+  const nextWebinar = webinars.find((w) => w.status === 'upcoming') ?? null;
+  const inProgress = courses.filter((c) => (c.myProgress ?? 0) > 0);
+  const freshNotes = notes.slice(0, 2);
+  const freshAudio = audiobooks.slice(0, 1);
   const [latestEpisode, setLatestEpisode] = useState<FocusCastEpisode | null>(null);
+
+  const tileCounts: Record<Exclude<CommunitySection, 'home'>, string> = {
+    academy: `${courses.length} courses`,
+    library: '300+ items',
+    webinars: `${webinars.filter((w) => w.status === 'upcoming').length} upcoming`,
+    labs: `${labs.length} programs`,
+    resources: `${resources.length} downloads`
+  };
 
   /* Real Focus Cast catalog — surface the opening episode as the latest listen */
   useEffect(() => {
@@ -95,6 +110,18 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
       .then((cat) => setLatestEpisode(cat.episodes[0] ?? null))
       .catch(() => undefined);
   }, []);
+
+  const dbLoading =
+    coursesLoading || webinarsLoading || labsLoading || notesLoading || audioLoading || resLoading || statsLoading;
+  const dbError =
+    coursesError ?? webinarsError ?? labsError ?? notesError ?? audioError ?? resError ?? statsError ?? null;
+
+  if (dbLoading) {
+    return <DbSkeleton rows={5} />;
+  }
+  if (dbError) {
+    return <DbErrorNote error={dbError} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -127,7 +154,7 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
 
           {/* Stats strip */}
           <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {COMMUNITY_STATS.map((s) => (
+            {stats.map((s) => (
               <div
                 key={s.label}
                 className="rounded-2xl bg-neutral-50 dark:bg-[#0c0c11] border border-neutral-200/60 dark:border-neutral-800 px-3.5 py-3"
@@ -163,7 +190,7 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
                 {tile.blurb}
               </p>
               <p className="mt-2.5 text-[9px] font-black uppercase tracking-wider text-neutral-400">
-                {tile.count}
+                {tileCounts[tile.id]}
               </p>
             </button>
           ))}
@@ -182,6 +209,7 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
               <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
                 <div className="absolute -top-16 -right-10 h-44 w-44 rounded-full bg-rose-500/10 blur-2xl" />
               </div>
+              {nextWebinar ? (
               <div className="relative">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="relative flex h-2 w-2">
@@ -206,7 +234,7 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
                   {nextWebinar.speakers.map((sp) => (
                     <div key={sp.name} className="flex items-center gap-1.5">
                       <DoctorAvatar
-                        src={memberAvatar(sp.name)}
+                        src={avatarFor(sp.name)}
                         alt={sp.name}
                         profession={sp.profession}
                         className="h-7 w-7 rounded-full"
@@ -236,6 +264,29 @@ const CommunityHome: React.FC<CommunityHomeProps> = ({ onNavigate }) => {
                   </button>
                 </div>
               </div>
+              ) : (
+                <div className="relative">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400">
+                    Webinar schedule
+                  </span>
+                  <h3 className="mt-2 text-base font-black text-neutral-900 dark:text-white">
+                    No live webinars scheduled right now
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400 max-w-xl">
+                    The next grand rounds and evidence reviews are being scheduled — browse the archive of
+                    past recordings with CE credit in the meantime.
+                  </p>
+                  <div className="mt-4 flex items-center gap-2.5">
+                    <button
+                      onClick={() => onNavigate('webinars')}
+                      className="py-2 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-rose-500/20 transition-colors cursor-pointer active:scale-98"
+                    >
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      Open the archive
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

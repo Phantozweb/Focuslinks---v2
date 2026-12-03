@@ -24,8 +24,6 @@ export const ProposeCircleModal: React.FC<ProposeCircleModalProps> = ({
     'pinned-protocols',
   ]);
 
-  if (!isOpen) return null;
-
   const toggleChannel = (ch: string) => {
     setSelectedChannels((prev) =>
       prev.includes(ch) ? prev.filter((c) => c !== ch) : [...prev, ch]
@@ -80,10 +78,15 @@ export const ProposeCircleModal: React.FC<ProposeCircleModalProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-    >
+    <AnimatePresence>
+      {isOpen && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      >
       <motion.div
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -239,6 +242,8 @@ export const ProposeCircleModal: React.FC<ProposeCircleModalProps> = ({
           </div>
         </form>
       </motion.div>
-    </div>
+      </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

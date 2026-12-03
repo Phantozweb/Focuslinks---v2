@@ -166,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 rounded-xl text-[11px] font-mono font-bold select-none" title="Your free clinical membership ID is active">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{currentUser.membershipId || 'FL-29841-OD'}</span>
+              <span>{currentUser.membershipId || '—'}</span>
             </div>
           )}
 

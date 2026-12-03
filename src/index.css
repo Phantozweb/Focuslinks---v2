@@ -233,3 +233,56 @@ body {
 @utility animate-eq-3 {
   animation: eq-bounce 1.1s ease-in-out infinite 0.3s;
 }
+
+/* Entrance animations — real implementations for the tailwindcss-animate
+   style classes the components already use (`animate-in fade-in` etc. were
+   silent no-ops before). Composable: `animate-in` is the fallback; the
+   modifier utilities set their own vars + duration (defined after, so they
+   win the cascade when combined). */
+@keyframes fl-enter {
+  from {
+    opacity: var(--fl-enter-o, 1);
+    transform: translate3d(var(--fl-enter-x, 0), var(--fl-enter-y, 0), 0)
+      scale3d(var(--fl-enter-scale, 1), var(--fl-enter-scale, 1), var(--fl-enter-scale, 1));
+  }
+}
+
+@utility animate-in {
+  animation: fl-enter 150ms ease-out both;
+}
+
+@utility fade-in {
+  --fl-enter-o: 0;
+  animation: fl-enter 200ms ease-out both;
+}
+
+@utility zoom-in-95 {
+  --fl-enter-scale: 0.95;
+  animation: fl-enter 200ms ease-out both;
+}
+
+@utility slide-in-from-top {
+  --fl-enter-y: -10px;
+  animation: fl-enter 160ms ease-out both;
+}
+
+@utility slide-in-from-right {
+  --fl-enter-x: 16px;
+  animation: fl-enter 250ms ease-out both;
+}
+
+@utility slide-in-from-left {
+  --fl-enter-x: -16px;
+  animation: fl-enter 250ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .fade-in,
+  .zoom-in-95,
+  .slide-in-from-top,
+  .slide-in-from-right,
+  .slide-in-from-left {
+    animation: none;
+  }
+}

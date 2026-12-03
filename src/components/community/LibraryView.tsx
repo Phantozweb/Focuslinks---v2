@@ -19,10 +19,12 @@ import {
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import {
-  LIBRARY_AUDIOBOOKS,
-  LIBRARY_NOTES,
-  memberAvatar
-} from './communityData';
+  useLibraryAudiobooks,
+  useLibraryNotes,
+  useMemberAvatarMap,
+  DbSkeleton,
+  DbErrorNote,
+} from './communityDb';
 import { PodcastView } from './PodcastView';
 import { usePodcastPlayer, type PodcastPlayer } from './usePodcastPlayer';
 import { artworkFor, epCode, fmtClock } from './focuscast';
@@ -42,6 +44,9 @@ const fmtDuration = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
 
 const LibraryView: React.FC = () => {
+  const { notes, loading: notesLoading, error: notesError } = useLibraryNotes();
+  const { audiobooks, loading: audioLoading, error: audioError } = useLibraryAudiobooks();
+  const { avatarFor } = useMemberAvatarMap();
   const [mode, setMode] = useState<LibraryMode>('podcast');
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set(['ln-scleral', 'ln-myopia-ref']));
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -116,7 +121,7 @@ const LibraryView: React.FC = () => {
               <FileText className="h-3.5 w-3.5" />
               Notes
               <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-neutral-200/80 dark:bg-neutral-700/80 text-neutral-600 dark:text-neutral-300">
-                {LIBRARY_NOTES.length}
+                {notesLoading ? '…' : notes.length}
               </span>
             </button>
             <button
@@ -130,7 +135,7 @@ const LibraryView: React.FC = () => {
               <Headphones className="h-3.5 w-3.5" />
               Audiobooks
               <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-neutral-200/80 dark:bg-neutral-700/80 text-neutral-600 dark:text-neutral-300">
-                {LIBRARY_AUDIOBOOKS.length}
+                {audioLoading ? '…' : audiobooks.length}
               </span>
             </button>
           </div>
@@ -141,9 +146,13 @@ const LibraryView: React.FC = () => {
       {mode === 'podcast' && <PodcastView player={player} />}
 
       {/* ------------------------------- NOTES ------------------------------- */}
-      {mode === 'notes' && (
+      {mode === 'notes' && (notesLoading ? (
+        <DbSkeleton rows={3} />
+      ) : notesError ? (
+        <DbErrorNote error={notesError} />
+      ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {LIBRARY_NOTES.map((note) => {
+          {notes.map((note) => {
             const saved = savedNoteIds.has(note.id);
             return (
               <article
@@ -187,7 +196,7 @@ const LibraryView: React.FC = () => {
 
                 <div className="flex items-center gap-2 pt-1 mt-auto">
                   <DoctorAvatar
-                    src={memberAvatar(note.author.name)}
+                    src={avatarFor(note.author.name)}
                     alt={note.author.name}
                     profession={note.author.profession}
                     className="h-7 w-7 rounded-full"
@@ -230,12 +239,16 @@ const LibraryView: React.FC = () => {
             );
           })}
         </div>
-      )}
+      ))}
 
       {/* ----------------------------- AUDIOBOOKS ----------------------------- */}
-      {mode === 'audiobooks' && (
+      {mode === 'audiobooks' && (audioLoading ? (
+        <DbSkeleton rows={3} />
+      ) : audioError ? (
+        <DbErrorNote error={audioError} />
+      ) : (
         <div className="space-y-4">
-          {LIBRARY_AUDIOBOOKS.map((book) => {
+          {audiobooks.map((book) => {
             const isPlaying = playingId === book.id;
             const saved = savedAudioIds.has(book.id);
             return (
@@ -297,7 +310,7 @@ const LibraryView: React.FC = () => {
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                       <div className="flex items-center gap-2">
                         <DoctorAvatar
-                          src={memberAvatar(book.narrator.name)}
+                          src={avatarFor(book.narrator.name)}
                           alt={book.narrator.name}
                           profession={book.narrator.profession}
                           className="h-7 w-7 rounded-full"
@@ -380,7 +393,7 @@ const LibraryView: React.FC = () => {
             );
           })}
         </div>
-      )}
+      ))}
 
       {/* Persistent Focus Cast mini player — stays up across library modes */}
       {player.current && <PodcastMiniPlayer player={player} />}

@@ -10,7 +10,8 @@ import {
   HeartHandshake
 } from 'lucide-react';
 import { DoctorAvatar } from '../common/DoctorAvatar';
-import { LAB_PROGRAMS, memberAvatar, type LabStatus } from './communityData';
+import { useLabPrograms, useMemberAvatarMap, DbSkeleton, DbErrorNote } from './communityDb';
+import type { LabStatus } from './communityData';
 
 const STATUS_STYLES: Record<LabStatus, string> = {
   'Beta Recruiting': 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900/60',
@@ -20,6 +21,8 @@ const STATUS_STYLES: Record<LabStatus, string> = {
 };
 
 const LabsView: React.FC = () => {
+  const { labs, loading, error } = useLabPrograms();
+  const { avatarFor } = useMemberAvatarMap();
   const [joinedIds, setJoinedIds] = useState<Set<string>>(new Set());
 
   const toggleJoin = (id: string) => {
@@ -30,6 +33,13 @@ const LabsView: React.FC = () => {
       return next;
     });
   };
+
+  if (loading) {
+    return <DbSkeleton rows={4} />;
+  }
+  if (error) {
+    return <DbErrorNote error={error} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -55,7 +65,7 @@ const LabsView: React.FC = () => {
 
       {/* Program grid */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {LAB_PROGRAMS.map((lab) => {
+        {labs.map((lab) => {
           const joined = joinedIds.has(lab.id);
           return (
             <article
@@ -84,7 +94,7 @@ const LabsView: React.FC = () => {
               {/* Lead */}
               <div className="flex items-center gap-2">
                 <DoctorAvatar
-                  src={memberAvatar(lab.lead.name)}
+                  src={avatarFor(lab.lead.name)}
                   alt={lab.lead.name}
                   profession={lab.lead.profession}
                   className="h-8 w-8 rounded-full"

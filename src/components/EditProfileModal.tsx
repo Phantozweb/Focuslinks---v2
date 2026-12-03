@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Check, ShieldCheck, Briefcase, Award, Sparkles, Building2, MapPin, User, Stethoscope, Camera, ChevronDown } from 'lucide-react';
 import { DoctorProfile } from '../types';
@@ -28,10 +28,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 }) => {
   const [formData, setFormData] = useState<DoctorProfile>(profile);
 
+  // Re-sync the form whenever the modal opens or the underlying profile
+  // changes — otherwise a stale first-render snapshot is edited & saved.
+  useEffect(() => {
+    if (isOpen) setFormData(profile);
+  }, [isOpen, profile]);
+
   // Selected ecosystem role (optional — falls back to "Not specified")
   const selectedRole = formData.profession ? ROLE_MAP[formData.profession] : undefined;
-
-  if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +45,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      {isOpen && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -389,7 +399,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </button>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

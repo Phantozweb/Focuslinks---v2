@@ -29,7 +29,6 @@ interface LandingPageProps {
   onOpenLogin?: () => void;
   currentUser: DoctorProfile;
   isLoggedIn: boolean;
-  onSuccessLogin?: (membershipId: string) => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -40,7 +39,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenLogin,
   currentUser,
   isLoggedIn,
-  onSuccessLogin,
 }) => {
   const [activeSubView, setActiveSubView] = useState<LandingSubView>('home');
   const [aboutTab, setAboutTab] = useState<'beginner' | 'advanced' | 'tips' | 'playbooks' | 'faqs'>('beginner');
@@ -77,7 +75,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           onGetFreeId={onGetFreeId}
           isLoggedIn={isLoggedIn}
           currentUserMembershipId={currentUser.membershipId}
-          onSuccessLogin={onSuccessLogin}
+          currentUserName={currentUser.name}
         />
       );
     }

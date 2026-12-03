@@ -25,11 +25,11 @@ import {
   Stethoscope,
   TrendingUp
 } from 'lucide-react';
-import { ClinicalQuestion, DoctorProfile, QuestionAnswer, QuestionTopic, TopicCategory } from '../../types';
+import { ClinicalQuestion, DoctorProfile, QuestionAnswer, QuestionTopic, TopicCategory, TopicLeaderboardEntry } from '../../types';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import { resolveHubIcon } from './hubIcons';
 import { TopicHubLeaderboard } from './TopicHubLeaderboard';
-import { getTopicLeaderboard } from '../../data/mockLeaderboardData';
+import { getTopicLeaderboard } from '../../lib/db/leaderboard';
 
 interface TopicHubViewProps {
   /** The hub being visited. */
@@ -152,8 +152,9 @@ export const TopicHubView: React.FC<TopicHubViewProps> = ({
         (a, b) => (a.answers.length - b.answers.length) || ((b.upvotes - b.downvotes) - (a.upvotes - a.downvotes))
       );
     }
-    // Newest first (mock ids are sequential)
-    return list.sort((a, b) => b.id.localeCompare(a.id));
+    // Newest first — insertion order reversed (deterministic until ISO
+    // timestamps exist; id string-compare is not a chronological order).
+    return list.reverse();
   }, [hubQuestions, feedSort]);
 
   // Activity summary for the Feed tab chips
@@ -177,7 +178,23 @@ export const TopicHubView: React.FC<TopicHubViewProps> = ({
   const gradientFor = (t: QuestionTopic) =>
     t.gradient || categories.find((c) => c.id === t.categoryId)?.gradient || 'from-blue-500 to-indigo-500';
 
-  const leaderboardEntries = useMemo(() => getTopicLeaderboard(topic.id), [topic.id]);
+  // Leaderboard rows stream from the file database (leaderboard/seed.json);
+  // null = still loading → the board renders placeholder rows.
+  const [leaderboardEntries, setLeaderboardEntries] = useState<TopicLeaderboardEntry[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setLeaderboardEntries(null);
+    getTopicLeaderboard(topic.id)
+      .then((entries) => {
+        if (alive) setLeaderboardEntries(entries);
+      })
+      .catch(() => {
+        if (alive) setLeaderboardEntries([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [topic.id]);
 
   // Tablist keyboard behavior: arrows / Home / End move selection + focus
   const handleTabKeyDown = (event: React.KeyboardEvent, index: number) => {
@@ -209,7 +226,7 @@ export const TopicHubView: React.FC<TopicHubViewProps> = ({
 
   const tabCountFor = (tab: HubTab): number | null => {
     if (tab === 'feed' || tab === 'qa') return hubQuestions.length;
-    if (tab === 'leaderboard') return getTopicLeaderboard(topic.id, 'week').length;
+    if (tab === 'leaderboard') return leaderboardEntries?.filter((e) => e.period === 'week').length ?? null;
     return null;
   };
 
