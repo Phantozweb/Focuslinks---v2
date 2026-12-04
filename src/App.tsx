@@ -1009,7 +1009,7 @@ export default function App() {
               <Eye className="h-6 w-6 text-white animate-pulse" />
             </div>
             <p className="text-xs font-bold tracking-wide text-neutral-500 dark:text-neutral-400">
-              Loading your workspace from FocusLinks-DBv2…
+              Loading your workspace…
             </p>
           </div>
         ) : (
@@ -1018,9 +1018,9 @@ export default function App() {
               <AlertTriangle className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-sm font-bold">Could not reach the FocusLinks database</p>
+              <p className="text-sm font-bold">Couldn’t load FocusLinks</p>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
-                Both the remote repository and the bundled mirror failed. Check your connection and try again.
+                Check your connection and try again.
               </p>
             </div>
             <button

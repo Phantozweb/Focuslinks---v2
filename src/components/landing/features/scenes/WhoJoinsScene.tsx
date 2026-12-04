@@ -304,7 +304,7 @@ export const WhoJoinsScene: React.FC<{ t: number }> = ({ t: tG }) => {
         start={PUNCH_AT}
         feature="Open to All"
         tagline="Everyone who moves eye care forward belongs here."
-        cta="Claim your free ID"
+        cta="Get your free ID"
         accent="rose"
       />
     </div>

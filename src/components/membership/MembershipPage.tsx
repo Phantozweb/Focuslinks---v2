@@ -65,7 +65,7 @@ const COMPARISON_PERKS: PerkComparisonItem[] = [
     student: 'Student ID Key',
     clinician: 'Licensed Clinician Key',
     fellow: 'Fellowship Council Key',
-    detail: 'Unique cryptographic credential verifying authentic clinical standing.'
+    detail: 'Unique verified ID confirming authentic clinical standing.'
   },
   {
     feature: 'Peer Co-Management Referral Tool',
@@ -736,7 +736,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
               </div>
               <h3 className="text-sm font-bold text-neutral-900 dark:text-white">Digital Verified Member ID</h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                A permanent, cryptographic credential indicating active verified standing in the eye care community.
+                A permanent digital proof of your active, verified standing in the eye care community.
               </p>
             </div>
 
@@ -875,9 +875,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
               <div className="space-y-1">
                 <p className="text-sm font-bold text-neutral-900 dark:text-white">One secure registration flow</p>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                  Your name, professional email and a password — the password is hashed in-browser with
-                  bcrypt cost-12 and queued for a maintainer to merge into the FocusLinks-DBv2 credential
-                  store. Membership IDs (FL-XXXX-OD) are issued and uniqueness-checked automatically.
+                  Your name, professional email and a password — your password is protected before it leaves your browser. Your FocusLinks ID (FL-XXXX-OD) is checked for uniqueness automatically.
                 </p>
               </div>
             </div>
@@ -957,7 +955,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
               }}
               className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all hover:scale-105 cursor-pointer flex items-center gap-2"
             >
-              <span>{showConnectedIdCard ? 'Open Clinical Workspace' : 'Claim Your Free Member ID'}</span>
+              <span>{showConnectedIdCard ? 'Open Clinical Workspace' : 'Get Your Free Member ID'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
             <button

@@ -183,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       throw new AuthError(
         'network',
-        'Could not reach the credential database. Check your connection and try again.',
+        'Could not reach FocusLinks right now. Check your connection and try again.',
       );
     }
 
@@ -252,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       throw new AuthError(
         'network',
-        'Could not reach the credential database. Check your connection and try again.',
+        'Could not reach FocusLinks right now. Check your connection and try again.',
       );
     }
     if (index[sha]) {
@@ -277,9 +277,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }
 
-    const takenMembershipIds = new Set(
-      members.map((m) => m.membershipId).filter((v): v is string => Boolean(v)),
-    );
+    const takenMembershipIds = new Set<string>([
+      ...members.map((m) => m.membershipId).filter((v): v is string => Boolean(v)),
+      // Locally pending registrations are not in the directory yet — include
+      // them so generated IDs never collide with a signup in flight.
+      ...listPendingRegistrations().map((r) => r.membershipId).filter((v): v is string => Boolean(v)),
+    ]);
     const takenProfileIds = new Set<string>([
       ...members.map((m) => m.id),
       ...Object.values(index).map((entry) => entry.id),

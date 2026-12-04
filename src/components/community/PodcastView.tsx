@@ -137,7 +137,7 @@ const PodcastView: React.FC<PodcastViewProps> = ({ player }) => {
                 Dual narrated
               </span>
               <span className="ml-1 hidden sm:inline text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
-                source: stromplayz/FocusCast
+                FocusCast Originals
               </span>
             </div>
           </div>
@@ -488,7 +488,7 @@ const PodcastView: React.FC<PodcastViewProps> = ({ player }) => {
                             <p className="text-[9px] font-mono font-semibold text-neutral-400 flex items-center gap-2">
                               <span>Narration: {ep.narration === 'dual' ? 'dual voice (Host + Guide)' : 'solo'}</span>
                               <span className="text-neutral-300 dark:text-neutral-700">|</span>
-                              <span className="truncate max-w-56" title={ep.url}>{ep.url}</span>
+                              <span className="truncate max-w-56">FocusCast</span>
                             </p>
                           </div>
                         )}

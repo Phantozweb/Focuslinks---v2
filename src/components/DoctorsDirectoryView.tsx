@@ -915,7 +915,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     <Check className="h-5 w-5" />
                   </div>
                   <h4 className="text-sm font-bold text-neutral-900 dark:text-white">
-                    Clinical Inquiry Dispatched
+                    Clinical inquiry sent
                   </h4>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
                     {consultModalDoctor.name} has received your direct triage request.

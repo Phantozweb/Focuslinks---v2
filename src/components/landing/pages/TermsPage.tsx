@@ -17,7 +17,7 @@ const SECTIONS: DocSection[] = [
     blocks: [
       {
         type: 'p',
-        text: 'These Terms of Service ("Terms") form a binding agreement between you and FocusLinks ("FocusLinks", "we", "us"), the operator of the FocusLinks clinical platform, and govern your access to and use of our website, workspace, mobile interfaces, directories, consult hubs, circles, events and related services (collectively, the "Service"). By creating an account, claiming a Membership ID, or otherwise using the Service, you confirm that you have read, understood and accepted these Terms in full.'
+        text: 'These Terms of Service ("Terms") form a binding agreement between you and FocusLinks ("FocusLinks", "we", "us"), the operator of the FocusLinks clinical platform, and govern your access to and use of our website, workspace, mobile interfaces, directories, consult hubs, circles, events and related services (collectively, the "Service"). By creating an account, receiving a Membership ID, or otherwise using the Service, you confirm that you have read, understood and accepted these Terms in full.'
       },
       {
         type: 'p',
@@ -84,7 +84,7 @@ const SECTIONS: DocSection[] = [
           'Notify us immediately at support@focuslinks.org if you suspect unauthorised access to your account.',
           'You may not sell, rent, sublicense or otherwise transfer your account or Membership ID to any other person or entity.',
           'Impersonating another clinician, institution or FocusLinks staff member is strictly prohibited.',
-          'We may reclaim or deactivate Membership IDs that remain unused in breach of these Terms or that were issued in error.'
+          'We may deactivate Membership IDs that remain unused in breach of these Terms or that were issued in error.'
         ]
       }
     ]

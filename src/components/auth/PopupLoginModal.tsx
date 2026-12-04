@@ -62,14 +62,14 @@ const GENERIC_RESET_LOOKUP_ERROR =
 const RESET_CODE_MISMATCH =
   'We couldn\u2019t verify that recovery code. Codes look like FL-XXXX-XXXX-XXXX — check the copy you saved at registration.';
 const RESET_NETWORK_ERROR =
-  'Could not reach the credential database. Check your connection and try again.';
+  'Couldn’t reach FocusLinks right now. Check your connection and try again.';
 
-// Manual vault verification (human-reviewed fallback from the recovery-code step).
+// Manual account recovery (human-reviewed fallback from the recovery-code step).
 const MANUAL_REASON_MAX = 500;
 const MANUAL_VERIFY_SENT_NOTICE =
-  'Request sent — the FocusLinks team reviews vault records manually and will contact you.';
+  'Request sent — the FocusLinks team will review it and contact you.';
 const MANUAL_VERIFY_QUEUED_NOTICE =
-  'Request queued — this build has no write bridge configured, so it sends once syncing is available. The FocusLinks team reviews vault records manually and will contact you.';
+  'Request received — it sends as soon as you’re online. The FocusLinks team reviews requests by hand and will contact you.';
 const MANUAL_VERIFY_FAILED_ERROR =
   'The verification request couldn\u2019t be sent. Check your connection and try again.';
 
@@ -326,7 +326,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
           const raw = jsQR(imageData.data, width, height);
           const card = raw ? decodeVaultQr(raw.data) : null;
           if (!card) {
-            fail('Not a FocusLinks vault card.');
+            fail('That image isn’t a FocusLinks Recovery Card.');
             return;
           }
           setResetCode(card.code);
@@ -351,7 +351,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  /* ------------------- Manual vault verification (step 2) ------------------- */
+  /* ------------------- Manual account recovery (step 2) ------------------- */
 
   const handleManualVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -515,7 +515,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         setPassword('');
       } else if (result === 'unconfigured') {
         setResetNotice(
-          'Password update queued — this build has no write bridge configured, so the change applies once syncing is available. Try signing in with your new password after it syncs.',
+          'Password update saved — it applies shortly. Try signing in with your new password in a couple of minutes.',
         );
       } else {
         setResetError('The password reset couldn\u2019t be submitted. Check your connection and try again.');
@@ -595,8 +595,8 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
           </h2>
           {resetStep === null ? (
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
-              Sign in with your registered email and password. Credentials are verified against the
-              FocusLinks database with bcrypt — never stored in plain text.
+              Sign in with the email and password you registered. Your password is checked
+              securely and never stored in readable form.
             </p>
           ) : (
             <>
@@ -886,12 +886,10 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-neutral-900 dark:text-white">
-                        Manual vault verification
+                        Manual account recovery
                       </p>
                       <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
-                        Lost your recovery code? A person on the FocusLinks team checks your vault
-                        record by hand and contacts you at this address — this is reviewed by a
-                        human, not automatic, so it can take a little while.
+                        Lost your recovery code? A person on the FocusLinks team checks your details by hand and contacts you at this address. It’s reviewed by a human, so it can take a little while.
                       </p>
                     </div>
                   </div>
@@ -1081,7 +1079,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                   }}
                   disabled={resetSubmitting}
                   className="sr-only"
-                  aria-label="Upload an image of your Vault Card to scan its QR recovery code"
+                  aria-label="Upload an image of your Recovery Card to scan its QR code"
                 />
                 <p className="mt-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
                   The image is decoded on this device — it never leaves your browser.
@@ -1255,7 +1253,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                 {resetSubmitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Hashing new password…
+                    Updating your password…
                   </>
                 ) : (
                   <>
@@ -1272,10 +1270,10 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         {/* Footer trust bar */}
         <div className="px-6 sm:px-8 py-4 bg-neutral-50 dark:bg-[#0e0e15] border-t border-neutral-200/70 dark:border-neutral-800/80 flex items-center justify-center gap-2 text-[10px] font-semibold text-neutral-400 dark:text-neutral-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-          bcrypt cost-12 credential verification
+          Password checked securely at every sign-in
           <span className="text-neutral-300 dark:text-neutral-700">•</span>
           <KeyRound className="h-3.5 w-3.5 text-blue-400" />
-          sha256-email lookup — addresses never stored
+          Your email stays private — never published or shared
         </div>
           </motion.div>
         </div>

@@ -124,7 +124,7 @@ export const WhoCanJoinSection: React.FC<WhoCanJoinSectionProps> = ({ onJoin }) 
               style={{ boxShadow: `0 8px 24px -8px ${accentHex}66` }}
               className="px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-2 transition-all hover:scale-[1.02] cursor-pointer shrink-0 self-start sm:self-auto bg-rose-600 hover:bg-rose-500"
             >
-              Claim your free ID
+              Get your free ID
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>

@@ -233,14 +233,14 @@ export async function vaultFingerprint(credentialHash: string): Promise<string> 
 
 /* --------------------------------- filenames ------------------------------- */
 
-/** `focuslinks-vault-card-<id>.png` */
+/** `focuslinks-recovery-card-<id>.png` */
 export function vaultCardFileName(id: string): string {
-  return `focuslinks-vault-card-${requireVaultId(id, 'vault card id')}.png`;
+  return `focuslinks-recovery-card-${requireVaultId(id, 'vault card id')}.png`;
 }
 
-/** `focuslinks-hash-qr-<id>.png` */
+/** `focuslinks-backup-qr-<id>.png` */
 export function hashQrFileName(id: string): string {
-  return `focuslinks-hash-qr-${requireVaultId(id, 'vault card id')}.png`;
+  return `focuslinks-backup-qr-${requireVaultId(id, 'vault card id')}.png`;
 }
 
 /* ------------------------------- card builder ------------------------------ */
@@ -302,7 +302,7 @@ const MONOGRAM_MIN_SIDE = 72;
 const MONOGRAM_PAD_X = 14;
 const MONOGRAM_PAD_Y = 12;
 
-const HEADER_TITLE = 'FocusLinks · Secure Recovery Vault';
+const HEADER_TITLE = 'FocusLinks · Recovery Card';
 const FOOTER_NOTICE =
   'Keep private. Scan on the sign-in screen to recover access. FocusLinks cannot read this card for you.';
 
@@ -488,8 +488,9 @@ export async function buildVaultCardPng(info: VaultCardInfo): Promise<string> {
   ctx.font = '18px system-ui';
   ctx.fillText(fitTruncated(ctx, email, RIGHT_MAX_W), RIGHT_X, 212);
 
+  const issuedLabel = generatedAt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   drawLabel(ctx, 'Membership', RIGHT_X, 258);
-  drawLabel(ctx, 'User id', GRID2_X, 258);
+  drawLabel(ctx, 'Issued', GRID2_X, 258);
   if (membershipId) {
     ctx.fillStyle = INK;
     ctx.font = '16px system-ui';
@@ -497,9 +498,9 @@ export async function buildVaultCardPng(info: VaultCardInfo): Promise<string> {
   }
   ctx.fillStyle = INK;
   ctx.font = MONO_ID_FONT;
-  ctx.fillText(fitTruncated(ctx, id, GRID2_MAX_W), GRID2_X, 288);
+  ctx.fillText(issuedLabel, GRID2_X, 288);
 
-  drawLabel(ctx, 'Credential fingerprint', RIGHT_X, 336);
+  drawLabel(ctx, 'Sign-in fingerprint', RIGHT_X, 336);
   ctx.fillStyle = INDIGO;
   ctx.font = MONO_FONT;
   ctx.fillText(fingerprint, RIGHT_X, 372);
@@ -521,10 +522,10 @@ export async function buildVaultCardPng(info: VaultCardInfo): Promise<string> {
   ctx.font = '13px system-ui';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`Generated ${generatedAt.toISOString()}`, MARGIN_X, 552);
+  ctx.fillText(`Issued ${generatedAt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`, MARGIN_X, 552);
   ctx.font = MONO_TAG_FONT;
   ctx.textAlign = 'right';
-  ctx.fillText(VAULT_QR_PREFIX, RIGHT_END, 552);
+  ctx.fillText('FL', RIGHT_END, 552);
   ctx.textAlign = 'left';
   ctx.fillStyle = MUTED;
   ctx.font = '13px system-ui';

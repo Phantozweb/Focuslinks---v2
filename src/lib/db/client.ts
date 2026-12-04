@@ -36,7 +36,7 @@ async function fetchFrom(url: string, timeoutMs?: number): Promise<unknown> {
       signal: controller?.signal,
       cache: 'no-cache', // never serve the browser's own stale copy
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error('Connection problem');
     return await res.json();
   } finally {
     if (timer) clearTimeout(timer);
@@ -123,7 +123,7 @@ export async function getCollection<T = unknown>(relPath: string): Promise<T> {
     }
     // stale cache is better than nothing
     if (cached) return cached.data;
-    throw lastError instanceof Error ? lastError : new Error(`DB fetch failed: ${relPath}`);
+    throw lastError instanceof Error ? lastError : new Error('Could not load this section right now.');
   })();
   memoryCache.set(relPath, p);
   p.catch(() => memoryCache.delete(relPath)); // allow retry after failure

@@ -421,23 +421,23 @@ const SYNC_STATUS_COPY: Record<
   { label: string; Icon: React.ComponentType<{ className?: string }>; tone: string; spin?: boolean }
 > = {
   syncing: {
-    label: 'Syncing to FocusLinks-DB…',
+    label: 'Publishing…',
     Icon: Loader2,
     tone: 'text-blue-600 dark:text-blue-400',
     spin: true,
   },
   synced: {
-    label: 'Synced to DB',
+    label: 'Published',
     Icon: CheckCircle2,
     tone: 'text-emerald-600 dark:text-emerald-400',
   },
   queued: {
-    label: 'Queued — will sync when connection returns',
+    label: 'Saved — will publish when you’re back online',
     Icon: Clock,
     tone: 'text-amber-600 dark:text-amber-400',
   },
   failed: {
-    label: 'Sync failed — draft kept, you can retry',
+    label: 'Couldn’t publish — draft kept, you can retry',
     Icon: AlertTriangle,
     tone: 'text-rose-600 dark:text-rose-400',
   },

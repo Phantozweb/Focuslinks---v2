@@ -305,7 +305,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               My Analytics
             </h1>
             <p className="text-xs sm:text-sm text-neutral-300 max-w-xl font-normal leading-relaxed">
-              How the network discovers your work — profile views, post views, search appearances and engagements, aggregated from the FocusLinks-DBv2 analytics store.
+              How the network discovers your work — profile views, post views, search appearances and engagements from across the FocusLinks community.
             </p>
           </div>
 
@@ -388,7 +388,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div className="p-3.5 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 text-xs text-rose-700 dark:text-rose-300 font-medium flex items-center gap-2">
           <RefreshCw className="h-3.5 w-3.5 shrink-0" />
           <span>
-            Analytics couldn't load just now — your numbers will sync when the store is reachable.
+            Analytics couldn’t load just now — check your connection and try again.
           </span>
         </div>
       )}
@@ -502,7 +502,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 <span className="flex items-center gap-2 font-medium min-w-0">
                   <RefreshCw className="h-4 w-4 text-blue-500 shrink-0" />
                   <span className="truncate">
-                    Synced from <strong>FocusLinks-DBv2</strong>
+                    Live network data
                   </span>
                 </span>
                 <span className="font-mono font-bold shrink-0">

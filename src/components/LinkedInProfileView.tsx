@@ -485,7 +485,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
           )}
 
-          <p className="text-[10px] text-neutral-400 dark:text-neutral-500">Synced from FocusLinks-DBv2</p>
+          <p className="text-[10px] text-neutral-400 dark:text-neutral-500">Live network data</p>
         </div>
       )}
 
@@ -616,7 +616,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                   {isCurrentUser && (
                     <button
                       onClick={() => {
-                        if (window.confirm('Delete this post? This removes it from the public database.')) {
+                        if (window.confirm('Delete this post? This can’t be undone.')) {
                           onDeletePost?.(post.id);
                         }
                       }}

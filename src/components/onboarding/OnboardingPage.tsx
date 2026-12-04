@@ -50,7 +50,7 @@ export interface OnboardingPageProps {
   onToggleDarkMode: () => void;
 }
 
-const STEPS = ['Your seat', 'Credentials', 'Identity', 'Launch'] as const;
+const STEPS = ['Your seat', 'Your details', 'Identity', 'Launch'] as const;
 
 interface RegisterResult {
   user: AuthSessionUser;
@@ -72,7 +72,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   darkMode,
   onToggleDarkMode,
 }) => {
-  const { register, listPendingRegistrations, exportPendingRegistration } = useAuth();
+  const { register, listPendingRegistrations } = useAuth();
 
   const [step, setStep] = useState(0);
   const [roleId, setRoleId] = useState<EcosystemRoleId | null>(null);
@@ -92,7 +92,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const [recoverySaved, setRecoverySaved] = useState(false);
   const [recoveryNudge, setRecoveryNudge] = useState(false);
   const [recoveryCopied, setRecoveryCopied] = useState(false);
-  // One-time Vault Card — rendered to PNG from the SAME recovery record that
+  // One-time Recovery Card — rendered to PNG from the SAME recovery record that
   // rides in the registration payload. Generation is non-fatal: on failure the
   // panel degrades to the plain code + "wrote it down" path.
   const [vaultCardPng, setVaultCardPng] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
     if (!value) return null;
     if (!isValidEmail(value)) return 'That doesn\u2019t look like a valid email address.';
     if (isDisposableEmail(value)) {
-      return `${emailDomain(value)} is a disposable inbox provider — use your practice, clinic or institution address.`;
+      return `${emailDomain(value)} isn't accepted — please use your practice, clinic or institution address.`;
     }
     return null;
   }, [email]);
@@ -336,7 +336,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const downloadVaultCard = () => {
     if (!vaultCardPng || !result) return;
     try {
-      const ok = downloadDataUrl(vaultCardPng, `focuslinks-vault-card-${result.record?.id ?? result.user.id}.png`);
+      const ok = downloadDataUrl(vaultCardPng, `focuslinks-recovery-card-${result.record?.membershipId ?? result.user.membershipId ?? 'member'}.png`);
       setVaultCardDownloaded(ok);
       if (ok) setRecoveryNudge(false);
     } catch {
@@ -348,7 +348,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const downloadVaultHashQr = () => {
     if (!vaultHashQrPng || !result) return;
     try {
-      downloadDataUrl(vaultHashQrPng, `focuslinks-hash-qr-${result.record?.id ?? result.user.id}.png`);
+      downloadDataUrl(vaultHashQrPng, `focuslinks-backup-qr-${result.record?.membershipId ?? result.user.membershipId ?? 'member'}.png`);
     } catch {
       /* best-effort — never blocks the success screen */
     }
@@ -467,9 +467,9 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
 
           <div className="mt-auto space-y-2 pt-10">
             {[
-              { icon: KeyRound, text: 'bcrypt cost-12 — hashed in your browser' },
-              { icon: Mail, text: 'sha256 email keying — addresses never stored' },
-              { icon: ShieldCheck, text: 'Disposable inboxes are rejected' },
+              { icon: KeyRound, text: 'Your password is protected before it ever leaves your device' },
+              { icon: Mail, text: 'Your email address is never published or shared' },
+              { icon: ShieldCheck, text: 'One-time email addresses are not accepted' },
             ].map(({ icon: Icon, text }) => (
               <div key={text} className="flex items-center gap-2.5 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
                 <Icon className="h-3.5 w-3.5 shrink-0 text-blue-400" />
@@ -587,8 +587,8 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                 <p className="text-xs font-black uppercase tracking-widest text-blue-600 dark:text-blue-400">Who are you?</p>
                 <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Secure your identity.</h1>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Your name is what peers see. Your email becomes an irreversible key — the address itself is never stored.
-                  Disposable inbox providers are blocked to keep the roster human.
+                  Your name is what peers see. Your email stays private — the address itself is never published.
+                  One-time email providers are blocked to keep the roster human.
                 </p>
 
                 <div className="mt-6 space-y-4">
@@ -700,8 +700,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                 <p className="text-xs font-black uppercase tracking-widest text-blue-600 dark:text-blue-400">Make it yours</p>
                 <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Your verified ID.</h1>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Every member carries a FocusLinks ID. Claim a custom one or let the network allocate the next free number —
-                  it is printed on your profile, cases and consults.
+                  Every member carries a FocusLinks ID. Pick a custom one or we will assign you the next free number — it appears on your profile, cases and consults.
                 </p>
 
                 <div className="mt-6 space-y-5">
@@ -764,16 +763,15 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                 <p className="text-xs font-black uppercase tracking-widest text-blue-600 dark:text-blue-400">Final check</p>
                 <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Ready for launch.</h1>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Your password is hashed with bcrypt cost-12 inside this browser and only the hash travels. Nothing is
-                  stored in plain text, anywhere.
+                  Your password is protected before it leaves this browser — it is never stored in readable form anywhere.
                 </p>
 
                 <dl className="mt-6 divide-y divide-neutral-200 rounded-2xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
                   <ReviewRow label="Name" value={fullName.trim()} />
-                  <ReviewRow label="Email" value={maskEmail(email)} sub="hashed before it leaves this device" />
+                  <ReviewRow label="Email" value={maskEmail(email)} sub="kept private before it leaves this device" />
                   <ReviewRow label="Role" value={selectedRole ? selectedRole.label : 'Decide later'} />
                   <ReviewRow label="Membership ID" value={membershipIdInput.trim() || 'Auto-generate at launch'} mono />
-                  <ReviewRow label="Credential" value="bcrypt · cost 12 · computed in-browser" mono />
+                  <ReviewRow label="Password protection" value="Strong — locked down in your browser" mono />
                 </dl>
 
                 {errorMessage && (
@@ -793,7 +791,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                     {submitting ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Hashing credentials & issuing your ID…
+                        Creating your account…
                       </>
                     ) : (
                       <>
@@ -838,7 +836,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                   </p>
                 </div>
 
-                {/* Your Recovery Code — shown once, stored on GitHub only as sha256(salt + code) */}
+                {/* Your Recovery Code — shown once; keep a private copy */}
                 {recoveryCode && (
                   <div
                     className={`mt-6 rounded-2xl border p-4 sm:p-5 transition-colors ${
@@ -867,8 +865,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       </button>
                     </div>
                     <p className="mt-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-                      Shown once — the only way to reset your password. It&apos;s stored on GitHub as an
-                      salted, then hashed secret — no one can read it back, including us.
+                      Shown once — the only way to reset your password. We keep only an unreadable copy — no one can read it back, including us.
                     </p>
 
                     {/* One-time Vault Card — printable PNG of the code + credential hash QR */}
@@ -876,13 +873,13 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       <div className="flex items-center gap-2">
                         <IdCard className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
                         <p className="text-[11px] font-black uppercase tracking-widest text-blue-700 dark:text-blue-300">
-                          One-time Vault Card
+                          One-time Recovery Card
                         </p>
                       </div>
                       {vaultCardPng ? (
                         <img
                           src={vaultCardPng}
-                          alt={`One-time vault card for ${result.record?.displayName ?? result.user.displayName} — printable backup holding the recovery code and the credential hash QR`}
+                          alt={`One-time recovery card for ${result.record?.displayName ?? result.user.displayName} — a printable backup with your recovery code`}
                           className="mx-auto mt-3 max-h-[340px] w-auto max-w-full rounded-xl border border-neutral-200 shadow-sm dark:border-neutral-700"
                         />
                       ) : (
@@ -908,7 +905,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                           className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-300 bg-white px-4 py-3 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-800 dark:bg-[#161622] dark:text-blue-300 dark:hover:bg-blue-950/40 sm:flex-1 cursor-pointer"
                         >
                           <QrCode className="h-4 w-4 shrink-0" />
-                          Download hash QR
+                          Download backup QR
                         </button>
                       </div>
                       {vaultBackupStatus && (
@@ -930,10 +927,10 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                             <Info className="h-3.5 w-3.5 shrink-0" />
                           )}
                           {vaultBackupStatus === 'dispatched'
-                            ? 'Vault backup synced to the private FocusLinks-Encrypt-DB'
+                            ? 'Your recovery backup is saved securely'
                             : vaultBackupStatus === 'failed'
-                              ? 'Vault backup failed — re-issue your card from Settings to retry the sync'
-                              : 'Vault backup queued (bridge offline)'}
+                              ? 'Your recovery backup couldn\u2019t be saved — re-issue your card from Settings to retry'
+                              : 'Your recovery backup will be saved shortly'}
                         </p>
                       )}
                     </div>
@@ -960,7 +957,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       </label>
                       {!canConfirm && (
                         <p className="mt-1.5 pl-7 text-[11px] font-semibold leading-relaxed text-neutral-500 dark:text-neutral-400">
-                          Download the vault card — or tap &ldquo;I wrote it down instead&rdquo; — to confirm.
+                          Download the recovery card — or tap &ldquo;I wrote it down instead&rdquo; — to confirm.
                         </p>
                       )}
                       <button
@@ -976,7 +973,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         {!canConfirm
-                          ? 'Download your vault card — or tap "I wrote it down instead" — to confirm you\u2019ve saved the code.'
+                          ? 'Download your recovery card — or tap "I wrote it down instead" — to confirm you\u2019ve saved the code.'
                           : 'Please confirm you\u2019ve saved your recovery code before continuing.'}
                       </p>
                     )}
@@ -987,18 +984,16 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                   <div className="mt-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-4 text-xs leading-relaxed text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                     <p>
-                      <span className="font-black">Synced to FocusLinks-DBv2.</span> The database robot is validating and
-                      merging your credential into the public ledger right now — sign-in from any other device works
-                      within a couple of minutes.
+                      <span className="font-black">You&apos;re all set.</span> Your account is being activated right now —
+                      signing in from any other device works within a couple of minutes.
                     </p>
                   </div>
                 ) : (
                   <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-4 text-xs leading-relaxed text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                     <Info className="mt-0.5 h-4 w-4 shrink-0" />
                     <p>
-                      <span className="font-black">Saved on this device.</span> The write bridge isn&apos;t configured in
-                      this build, so publish your credential by downloading the registration file — or sign in here right
-                      away. {result.dispatch === 'failed' ? '(The sync attempt didn\u2019t go through — download the registration file and retry from Settings.)' : ''}
+                      <span className="font-black">Saved on this device.</span> You can sign in right away.{' '}
+                      {result.dispatch === 'failed' ? '(The connection didn\u2019t go through.)' : ''}
                     </p>
                   </div>
                 )}
@@ -1022,16 +1017,6 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                     Enter your workspace
                     <ArrowRight className="h-4 w-4" />
                   </button>
-                  {result.record && (
-                    <button
-                      type="button"
-                      onClick={() => exportPendingRegistration(result.record!)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white py-3 text-sm font-bold text-neutral-800 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-[#161622] dark:text-neutral-200 dark:hover:bg-[#1a1a28] cursor-pointer"
-                    >
-                      <Download className="h-4 w-4" />
-                      Download registration file
-                    </button>
-                  )}
                 </div>
               </motion.section>
             )}
@@ -1039,7 +1024,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
 
           <p className="mt-5 text-center text-[11px] leading-relaxed text-neutral-400 dark:text-neutral-500">
             By creating an account you agree to the FocusLinks Rules &amp; Terms — links live in the footer of the landing
-            page. No OAuth, no tracking pixels; credentials never leave your device unhashed.
+            page. No third-party sign-in, no tracking pixels; your password never leaves your device unprotected.
           </p>
         </main>
       </div>

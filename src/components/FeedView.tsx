@@ -700,7 +700,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (window.confirm('Delete this post? This removes it from the public database.')) {
+                            if (window.confirm('Delete this post? This can’t be undone.')) {
                               onDeletePost?.(post.id);
                             }
                           }}

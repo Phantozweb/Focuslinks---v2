@@ -88,14 +88,14 @@ function writeVaultBackupMirror(result: DispatchResult): VaultBackupMirror {
 
 /** Download name for the printed vault card PNG (file-system safe). */
 function vaultCardFilename(id: string, membershipId: string | null): string {
-  const slug = (membershipId || id).replace(/[^a-zA-Z0-9_-]+/g, '-') || 'member';
-  return `focuslinks-vault-card-${slug}.png`;
+  const slug = (membershipId || 'member').replace(/[^a-zA-Z0-9_-]+/g, '-') || 'member';
+  return `focuslinks-recovery-card-${slug}.png`;
 }
 
 const MIRROR_RESULT_LABEL: Record<string, string> = {
-  dispatched: 'backup synced',
-  unconfigured: 'backup queued — no write bridge configured',
-  failed: 'backup sync failed',
+  dispatched: 'Saved securely',
+  unconfigured: 'Saved on this device — will sync automatically',
+  failed: 'Couldn’t save — you can retry',
 };
 
 /** One fire-and-forget dispatch status line (pending / dispatched / queued / failed). */
@@ -104,27 +104,27 @@ const VaultDispatchLine: React.FC<{ label: string; status: DispatchResult | null
     {status === null ? (
       <>
         <Loader2 className="h-3.5 w-3.5 mt-0.5 animate-spin text-blue-500 shrink-0" aria-hidden="true" />
-        <span className="text-neutral-500 dark:text-neutral-400">{label}: dispatching…</span>
+        <span className="text-neutral-500 dark:text-neutral-400">{label}: saving…</span>
       </>
     ) : status === 'dispatched' ? (
       <>
         <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 text-emerald-500 shrink-0" aria-hidden="true" />
         <span className="text-emerald-700 dark:text-emerald-300">
-          {label}: dispatched — applies when the FocusLinks-DBv2 ingest workflow merges.
+          {label}: saved — available on your other devices in a couple of minutes.
         </span>
       </>
     ) : status === 'unconfigured' ? (
       <>
         <AlertCircle className="h-3.5 w-3.5 mt-0.5 text-amber-500 shrink-0" aria-hidden="true" />
         <span className="text-amber-700 dark:text-amber-300">
-          {label}: queued — this build has no write bridge configured, so it applies once syncing is available.
+          {label}: saved on this device — it’ll apply automatically when syncing is available.
         </span>
       </>
     ) : (
       <>
         <AlertCircle className="h-3.5 w-3.5 mt-0.5 text-red-500 shrink-0" aria-hidden="true" />
         <span className="text-red-700 dark:text-red-300">
-          {label}: failed — check your connection, then re-issue the card to retry.
+          {label}: couldn’t save — check your connection and retry.
         </span>
       </>
     )}
@@ -302,7 +302,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ? vaultCardFilename(secRecord.id, secRecord.membershipId)
     : 'focuslinks-vault-card.png';
   const vaultHashQrFile = secRecord
-    ? `focuslinks-hash-qr-${secRecord.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}.png`
+    ? `focuslinks-backup-qr-${secRecord.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}.png`
     : 'focuslinks-hash-qr.png';
 
   // The re-issue form hides once a fresh card exists this session. If the
@@ -318,14 +318,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSecError('');
     setSecNotice('');
     if (secRecordState === 'loading') {
-      setSecError('Still loading your credential record — try again in a moment.');
+      setSecError('Still loading your security details — try again in a moment.');
       return;
     }
     if (!secRecord) {
       setSecError(
         secRecordState === 'missing'
-          ? 'Your account hasn\u2019t synced to the central database yet. Once your registration has been merged, you can rotate your password here.'
-          : 'Could not reach the credential database. Check your connection and try again.',
+          ? 'Your account is still being set up — check back soon to change your password.'
+          : 'Couldn’t reach FocusLinks right now. Check your connection and try again.',
       );
       return;
     }
@@ -338,7 +338,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       return;
     }
     if (!secRecoveryCode.trim()) {
-      setSecError('Enter your recovery code — it authorizes the credential change.');
+      setSecError('Enter your recovery code to confirm this change.');
       return;
     }
     const pwIssue = passwordIssue(secNewPassword);
@@ -381,7 +381,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setSecConfirmPassword('');
       } else if (result === 'unconfigured') {
         setSecNoticeQueued(true);
-        setSecNotice('Password change queued — this build has no write bridge configured, so it applies once syncing is available.');
+        setSecNotice('Password change saved — it applies automatically once syncing is available.');
       } else {
         setSecError('The password change couldn\u2019t be submitted. Check your connection and try again.');
       }
@@ -410,7 +410,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (vcSubmitting) return;
     setVcError('');
     if (secRecordState === 'loading') {
-      setVcError('Still loading your credential record — try again in a moment.');
+      setVcError('Still loading your security details — try again in a moment.');
       return;
     }
     if (!secRecord || !secRecovery) {
@@ -433,7 +433,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       // from the LOCAL pending record; session/DB carry sha256 only).
       const vaultEmail = vcEmail.trim();
       if (!vaultEmail) {
-        setVcError('Enter the email to print on the card — the app itself only stores its hash.');
+        setVcError('Enter the email to print on the card.');
         return;
       }
       // Check 1 — current password vs the DB bcrypt hash (same verify as the
@@ -523,7 +523,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setVcCurrentPassword('');
       setVcRecoveryCode('');
     } catch {
-      setVcError('The vault card couldn\u2019t be generated. Check your connection and try again.');
+      setVcError('Your Recovery Card couldn’t be created. Check your connection and try again.');
     } finally {
       setVcSubmitting(false);
     }
@@ -531,9 +531,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const navItems = [
     { id: 'practice' as const, label: 'Practice & Specialty', icon: Building, desc: 'Clinic setup, referrals & clinical scope' },
-    { id: 'security' as const, label: 'Password & Recovery', icon: KeyRound, desc: 'Rotate your credential & recovery status' },
+    { id: 'security' as const, label: 'Password & Recovery', icon: KeyRound, desc: 'Change your password & recovery code' },
     { id: 'credentials' as const, label: 'Licensing & Verification', icon: ShieldCheck, desc: 'License, NPI & council IDs' },
-    { id: 'hipaa' as const, label: 'HIPAA & Diagnostic Vault', icon: Shield, desc: 'De-identification rules & scan formats' },
+    { id: 'hipaa' as const, label: 'HIPAA & Scan Privacy', icon: Shield, desc: 'De-identification rules & scan formats' },
     { id: 'notifications' as const, label: 'Clinical Alerts', icon: Bell, desc: 'Consult mentions, pearls & rounds' },
     { id: 'appearance' as const, label: 'Display & DICOM Viewer', icon: Sliders, desc: 'Theme, high-contrast & viewport' },
   ];
@@ -630,7 +630,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
             <button
               onClick={() => {
-                alert('Export initiated: Generating encrypted clinical archive package (.zip)...');
+                alert('Preparing your export — your download will start shortly.');
               }}
               className="w-full py-2 px-3 rounded-xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white font-bold text-[11px] border border-neutral-200 dark:border-neutral-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
@@ -734,7 +734,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Password &amp; Recovery
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                  Rotate your bcrypt credential and check the recovery code that unlocks password resets from any lost device.
+                  Change your password and keep your recovery code safe — it lets you reset your password from any lost device.
                 </p>
               </div>
 
@@ -743,16 +743,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
                   <div className="flex items-center gap-2 mb-1.5">
                     <Lock className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                    <p className="text-xs font-bold text-neutral-900 dark:text-white">Current credential</p>
+                    <p className="text-xs font-bold text-neutral-900 dark:text-white">Current password</p>
                   </div>
                   <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                     {secRecordState === 'ready' && secRecord
-                      ? `bcrypt · cost ${secRecord.credential.cost} · rotated ${secRotatedAt}`
+                      ? `Last updated ${secRotatedAt}`
                       : secRecordState === 'loading'
-                        ? 'Loading from FocusLinks-DBv2…'
+                        ? 'Loading…'
                         : secRecordState === 'missing'
-                          ? 'Pending sync — your registration hasn\u2019t been merged into the DB yet.'
-                          : 'Could not load the credential record right now.'}
+                          ? 'Still setting up — this appears once your account finishes syncing.'
+                          : 'Couldn’t load your security details right now.'}
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
@@ -763,12 +763,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                     {secRecordState === 'ready'
                       ? secRecovery
-                        ? 'On file — set up at registration. Stored only as sha256(salt + code).'
+                        ? 'On file — created when you joined. We never see or store the code itself.'
                         : 'No recovery code on file — contact support.'
                       : secRecordState === 'loading'
-                        ? 'Loading from FocusLinks-DBv2…'
+                        ? 'Loading…'
                         : secRecordState === 'missing'
-                          ? 'Pending sync — activates when your registration is merged.'
+                          ? 'Activates once your account finishes syncing.'
                           : 'Could not load the recovery status right now.'}
                   </p>
                 </div>
@@ -878,8 +878,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <p className="text-[11px] text-neutral-400 dark:text-neutral-500 max-w-sm leading-relaxed">
-                    Both checks are required: the recovery code is the only credential-write path — it proves
-                    custody without ever revealing the password.
+                    Both steps are needed: your recovery code confirms it’s you — your password is never shown to anyone.
                   </p>
                   <button
                     type="submit"
@@ -894,7 +893,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-97 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0"
                   >
                     {secSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    {secSubmitting ? 'Hashing & dispatching…' : 'Update password'}
+                    {secSubmitting ? 'Updating password…' : 'Update password'}
                   </button>
                 </div>
               </form>
@@ -912,12 +911,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <CreditCard className="h-4.5 w-4.5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
-                    <h3 id="vault-card-heading" className="text-sm font-extrabold text-neutral-900 dark:text-white">
-                      Vault Card
-                    </h3>
+                    <h3 id="vault-card-heading" className="text-sm font-extrabold text-neutral-900 dark:text-white">Recovery Card</h3>
                     <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed mt-0.5">
-                      A printable PNG carrying your identity, a QR of the credential hash and your recovery code.
-                      The code itself is never stored server-side — re-issuing mints a NEW code and retires the old one.
+                      A printable card with your details, a QR code, and your recovery code. Your code is never kept on our side — reprinting creates a brand-new code and the old one stops working.
                     </p>
                   </div>
                 </div>
@@ -927,7 +923,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="p-3.5 rounded-xl bg-white dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
                     <div className="flex items-center gap-2 mb-1">
                       <ShieldCheck className="h-3.5 w-3.5 text-blue-500 shrink-0" aria-hidden="true" />
-                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Credential fingerprint</p>
+                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Card check code</p>
                     </div>
                     <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400 break-all">
                       {secRecordState === 'ready' && secRecord ? (
@@ -935,21 +931,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {credFingerprint || '…'}
                         </span>
                       ) : secRecordState === 'loading' ? (
-                        'Loading from FocusLinks-DBv2…'
+                        'Loading…'
                       ) : secRecordState === 'missing' ? (
-                        'Pending sync — available once your registration is merged.'
+                        'Available once your account finishes syncing.'
                       ) : (
-                        'Could not load the credential record right now.'
+                        'Couldn’t load your security details right now.'
                       )}
                     </p>
                     <p className="text-[10px] text-neutral-400 dark:text-neutral-500 mt-1">
-                      Compare against a printed card to verify it — the hash itself is never shown.
+                      Compare it with your printed card to confirm it matches.
                     </p>
                   </div>
                   <div className="p-3.5 rounded-xl bg-white dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
                     <div className="flex items-center gap-2 mb-1">
                       <Database className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
-                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Vault backup sync</p>
+                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Recovery backup</p>
                     </div>
                     <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                       {vcBackupMirror ? (
@@ -977,7 +973,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               })}
                         </>
                       ) : (
-                        'No backup synced yet — it syncs automatically at registration, or when you re-issue the card below.'
+                        'No backup saved yet — it saves automatically when you join, or when you reprint the card below.'
                       )}
                     </p>
                   </div>
@@ -987,15 +983,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {secRecordState === 'loading' ? (
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400 flex items-center gap-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    Loading your credential record…
+                    Loading your security details…
                   </p>
                 ) : secRecordState === 'missing' ? (
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                    Pending sync — the vault card becomes available once your registration has been merged into the DB.
+                    Your Recovery Card will be available once your account finishes syncing.
                   </p>
                 ) : secRecordState === 'error' ? (
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                    Could not load the credential record — the re-issue form stays hidden until it loads.
+                    Couldn’t load your security details — the reprint option will appear once it loads.
                   </p>
                 ) : !secRecovery ? (
                   <div
@@ -1004,8 +1000,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
                     <span>
-                      Set up at registration — no recovery code on file. Manual verification is the only path, so the
-                      re-issue form is unavailable.
+                      Your recovery code was created when you joined, but none is on file — our team will verify you manually, so reprinting is unavailable.
                     </span>
                   </div>
                 ) : (
@@ -1020,7 +1015,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-start">
                           <img
                             src={vcCardPng}
-                            alt="FocusLinks vault card preview — identity, credential hash QR and the new recovery code"
+                            alt="Recovery Card preview — your details, QR code and new recovery code"
                             className="w-full max-w-[240px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white shadow-sm"
                           />
                           <div className="space-y-3 min-w-0">
@@ -1065,7 +1060,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   className="px-3.5 py-2 rounded-xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 border border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-white font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer"
                                 >
                                   <QrCode className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
-                                  Hash QR (PNG)
+                                  Verification QR (PNG)
                                 </button>
                               )}
                             </div>
@@ -1078,12 +1073,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               />
                               <span>
                                 I&apos;ve saved the card / code — this page is the only place the new code is shown,
-                                and the old code stops working once the sync merges.
+                                and the old code stops working after syncing finishes.
                               </span>
                             </label>
                             <div className="space-y-1.5 pt-1" aria-live="polite">
-                              <VaultDispatchLine label="Credential sync" status={vcResetStatus} />
-                              <VaultDispatchLine label="Vault backup sync" status={vcBackupStatus} />
+                              <VaultDispatchLine label="Password update" status={vcResetStatus} />
+                              <VaultDispatchLine label="Recovery backup" status={vcBackupStatus} />
                             </div>
                           </div>
                         </div>
@@ -1094,8 +1089,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <form onSubmit={handleReissueVaultCard} className="space-y-3">
                         {vcCardPng && vcResetStatus === 'failed' && (
                           <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 leading-relaxed">
-                            The credential sync failed, so the database still holds your previous recovery record —
-                            enter your old code here to re-issue a fresh card and retry the sync.
+                            Saving was interrupted, so your old code still works — enter it below to print a fresh card and try again.
                           </p>
                         )}
                         <div>
@@ -1164,8 +1158,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                         <div className="flex items-center justify-between gap-3 flex-wrap">
                           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 max-w-sm leading-relaxed">
-                            Both checks are required. Your password is NOT changed — only the recovery record rotates
-                            and the card is rebuilt around the new code.
+                            Your password stays the same — only your recovery code is replaced and the card is rebuilt with it.
                           </p>
                           <button
                             type="submit"
@@ -1178,7 +1171,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-97 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0"
                           >
                             {vcSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                            {vcSubmitting ? 'Verifying & building…' : 'Re-issue code & build card'}
+                            {vcSubmitting ? 'Verifying & building…' : 'Get my new code & card'}
                           </button>
                         </div>
                       </form>
@@ -1197,7 +1190,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Professional Licensing & Identity
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                  Your credentials are cross-referenced with national databases (NPI / ARBO) for sovereign platform verification.
+                  Your license details are checked against national registries (NPI / ARBO).
                 </p>
               </div>
 
@@ -1207,7 +1200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div>
                   <p className="text-xs font-bold text-emerald-950 dark:text-emerald-300">
-                    Sovereign Credential Verified
+                    License Verified
                   </p>
                   <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
                     Membership ID: <span className="font-mono font-bold">{currentUser.membershipId || '—'}</span> • Status Active
