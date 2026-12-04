@@ -306,7 +306,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const record: PendingRegistrationRecord = {
       id: profileId,
       email,
-      password,
       displayName,
       roleId: payload.roleId ?? null,
       membershipId,

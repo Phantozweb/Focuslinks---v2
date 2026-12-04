@@ -35,6 +35,8 @@ export interface RegistrationDispatch {
   membershipId: string | null;
   avatar: string | null;
   credential: UserCredential;
+  /** One-way recovery-code record (salted sha256 of the code) — optional. */
+  recovery?: { algo: 'sha256'; salt: string; hash: string };
   createdAt: string;
 }
 

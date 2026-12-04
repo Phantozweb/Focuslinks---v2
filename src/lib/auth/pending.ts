@@ -13,9 +13,11 @@
  *   2. Manual fallback: export the JSON envelope and merge it with the DB
  *      repo's `tools/merge-registration.js`.
  *
- * Envelope shape: `{ "registration": { id, email, password, displayName, … } }`
- * — kept compatible with tools/merge-registration.js (which re-hashes the
- * password server-side). The dispatch envelope strips `email`/`password`.
+ * Envelope shape: `{ "registration": { id, email, displayName, credential, … } }`
+ * — the record carries ONLY the pre-computed bcrypt credential, never the raw
+ * password (nothing decryptable at rest, matching the GitHub-side ingest gate).
+ * The dispatch envelope strips `email` as well; legacy records that still hold
+ * a `password` key are sanitized on read.
  */
 
 import type { UserCredential } from '../db/client';
@@ -25,8 +27,6 @@ export interface PendingRegistrationRecord {
   id: string;
   /** Raw email — required by tools/merge-registration.js (stored locally only). */
   email: string;
-  /** Plain password — the merge tool re-hashes; never leaves the device unencrypted. */
-  password: string;
   displayName: string;
   roleId: string | null;
   membershipId: string | null;
@@ -45,8 +45,19 @@ export function listPendingRegistrations(): PendingRegistrationRecord[] {
   try {
     const raw = localStorage.getItem(PENDING_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as PendingRegistrationRecord[];
-    return Array.isArray(parsed) ? parsed.filter((r) => r && typeof r.id === 'string') : [];
+    const parsed = JSON.parse(raw) as (PendingRegistrationRecord & { password?: string })[];
+    if (!Array.isArray(parsed)) return [];
+    // Sanitize legacy records: a plaintext `password` must never sit in
+    // localStorage — strip it on read and rewrite the store when found.
+    let dirty = false;
+    const clean = parsed
+      .filter((r) => r && typeof r.id === 'string')
+      .map((r) => {
+        if ('password' in r) { dirty = true; const { password: _drop, ...rest } = r; void _drop; return rest as PendingRegistrationRecord; }
+        return r as PendingRegistrationRecord;
+      });
+    if (dirty) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(clean)); } catch { /* best effort */ } }
+    return clean;
   } catch {
     return [];
   }

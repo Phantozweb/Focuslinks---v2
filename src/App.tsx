@@ -186,7 +186,22 @@ export default function App() {
         };
 
         setAllDoctors(members);
-        setPosts(postsFile.posts.map((p) => withAuthor(p)));
+        // DB rows carry a lean shape — fill the interactive defaults the UI
+        // mutates/reads (comments array, counters) so any valid DB row renders.
+        setPosts(
+          postsFile.posts.map((p) => {
+            const { authorId, ...rest } = p;
+            return {
+              ...rest,
+              comments: rest.comments ?? [],
+              repliesThreadCount: rest.repliesThreadCount ?? 0,
+              reposts: rest.reposts ?? 0,
+              isReposted: rest.isReposted ?? false,
+              bookmarked: rest.bookmarked ?? false,
+              author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor,
+            } as ClinicalPost;
+          }),
+        );
         setStories(storiesFile.stories.map((s) => withAuthor(s)));
         setGroups(circlesFile.circles);
         setNotifications(notificationsFile.notifications);
