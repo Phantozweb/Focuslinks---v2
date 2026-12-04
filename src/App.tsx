@@ -119,6 +119,17 @@ export default function App() {
   const savedProfileRef = useRef<DoctorProfile | null>(null);
   // The "bridge not configured" warning is shown once per page, not per save.
   const writeBridgeWarnedRef = useRef(false);
+  // Post publish sync state surfaced on the composer chip: 'syncing' while the
+  // write-bridge dispatch is in flight, then 'synced' | 'queued' (bridge
+  // unconfigured — the optimistic post stands) | 'failed', resetting to
+  // 'idle' a few seconds later. The latest submission wins.
+  const [postSyncState, setPostSyncState] = useState<'idle' | 'syncing' | 'synced' | 'queued' | 'failed'>('idle');
+  const postSyncSeqRef = useRef(0);
+  const postSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (postSyncTimerRef.current) clearTimeout(postSyncTimerRef.current);
+  }, []);
 
   // Real session identity — the single source of truth for login state.
   const { status: authStatus, user: authUser, logout: authLogout } = useAuth();
@@ -510,6 +521,10 @@ export default function App() {
     // Write-bridge dispatch — fire-and-forget; the ingest workflow commits.
     // The ingest tool only accepts https image URLs and ≤8 tags of ≤30 chars,
     // so local-only data: URLs and oversized tags are stripped from the payload.
+    // The composer chip tracks the dispatch outcome; a later submission
+    // supersedes this one's result (latest wins).
+    setPostSyncState('syncing');
+    const syncSeq = ++postSyncSeqRef.current;
     void dispatchPostCreate({
       id: newPostId,
       authorId: currentUser.id,
@@ -521,6 +536,27 @@ export default function App() {
       tags: (newPost.tags ?? []).filter((t) => t.length <= 30).slice(0, 8),
       clinicalData: newPost.clinicalMetadata ?? null,
       createdAt: new Date().toISOString(),
+    }).then((result) => {
+      if (syncSeq !== postSyncSeqRef.current) return; // a newer submission won
+      if (result === 'dispatched') {
+        setPostSyncState('synced');
+      } else if (result === 'unconfigured') {
+        // Offline / bridge not configured — the optimistic post stands until
+        // the ingest workflow picks it up.
+        setPostSyncState('queued');
+        if (!writeBridgeWarnedRef.current) {
+          writeBridgeWarnedRef.current = true;
+          console.warn('DB write bridge not configured — post queued locally');
+        }
+      } else {
+        setPostSyncState('failed');
+        console.warn('Post sync failed — draft kept locally');
+      }
+      if (postSyncTimerRef.current) clearTimeout(postSyncTimerRef.current);
+      postSyncTimerRef.current = setTimeout(() => {
+        postSyncTimerRef.current = null;
+        if (syncSeq === postSyncSeqRef.current) setPostSyncState('idle');
+      }, 4000);
     });
     setCurrentTab('feed');
   };
@@ -1252,6 +1288,7 @@ export default function App() {
         onClose={() => setIsCreatePostOpen(false)}
         currentUser={currentUser}
         onSubmitPost={handleCreatePost}
+        syncState={postSyncState}
         initialMode={createPostMode}
       />
 

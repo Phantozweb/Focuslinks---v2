@@ -57,6 +57,7 @@ export type DbEventType =
   | 'analytics_event'
   | 'post_create'
   | 'post_delete'
+  | 'password_reset'
   | 'circle_join'
   | 'circle_leave'
   | 'circle_create'
@@ -159,6 +160,17 @@ export async function dispatchPostCreate(post: PostDispatch): Promise<DispatchRe
 
 export async function dispatchPostDelete(postId: string, authorId: string): Promise<DispatchResult> {
   return dispatch('post_delete', { postDelete: { postId, authorId } });
+}
+
+/** One-way credential rotation: proof = sha256(salt + recoveryCode) matching the stored recovery record. */
+export type PasswordResetPayload = {
+  proof: string;
+  credential: { algo: 'bcrypt'; cost: number; hash: string };
+  recovery: { algo: 'sha256'; salt: string; hash: string };
+};
+
+export async function dispatchPasswordReset(id: string, payload: PasswordResetPayload): Promise<DispatchResult> {
+  return dispatch('password_reset', { passwordReset: { id, ...payload } });
 }
 
 /* ------------------------------- circles ---------------------------------- */

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -28,8 +29,10 @@ import {
   isValidEmail,
   emailDomain,
   isDisposableEmail,
+  generateRecoveryCode,
+  recoveryRecord,
 } from '../../lib/auth';
-import type { AuthSessionUser, PendingRegistrationRecord } from '../../lib/auth';
+import type { AuthSessionUser, PendingRegistrationRecord, RecoveryRecord } from '../../lib/auth';
 import { dispatchRegistration, dbWriteConfigured } from '../../lib/db/writeBridge';
 import type { DispatchResult } from '../../lib/db/writeBridge';
 
@@ -76,6 +79,13 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [result, setResult] = useState<RegisterResult | null>(null);
+  // Recovery code — generated once at launch, shown only on the success
+  // screen, stored in the DB payload as sha256(salt + code). Never persisted
+  // anywhere on this device.
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [recoverySaved, setRecoverySaved] = useState(false);
+  const [recoveryNudge, setRecoveryNudge] = useState(false);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
 
   const selectedRole = roleId ? ROLE_MAP[roleId] : undefined;
 
@@ -171,9 +181,26 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       // The pending record matches the one just stored — dispatch it to the
       // DB write bridge (falls back to the exportable file when unconfigured).
       const record = listPendingRegistrations().find((r) => r.id === user.id) ?? null;
+      // Recovery code: generate + hash BEFORE dispatch so the record can ride
+      // along in the registration envelope. Crypto is deliberately non-fatal —
+      // registration must never break because a code could not be minted.
+      let recovery: RecoveryRecord | null = null;
+      try {
+        const code = generateRecoveryCode();
+        recovery = await recoveryRecord(code);
+        setRecoveryCode(code);
+        setRecoverySaved(false);
+        setRecoveryNudge(false);
+        setRecoveryCopied(false);
+      } catch {
+        recovery = null; // proceed without a recovery record rather than fail the signup
+      }
       let dispatch: DispatchResult = 'unconfigured';
       if (record) {
-        dispatch = await dispatchRegistration({
+        // `recovery` is part of the DB ingest contract but RegistrationDispatch
+        // (writeBridge.ts) doesn't declare the field yet — the payload object
+        // carries it and is cast to the dispatch parameter type.
+        const payload = {
           id: record.id,
           emailDomain: emailDomain(record.email) ?? '',
           emailSha: record.emailSha,
@@ -183,7 +210,9 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
           avatar: record.avatar,
           credential: record.credential,
           createdAt: record.createdAt,
-        });
+          ...(recovery ? { recovery } : {}),
+        };
+        dispatch = await dispatchRegistration(payload as Parameters<typeof dispatchRegistration>[0]);
       }
       setResult({ user, record, dispatch });
       setStep(4);
@@ -191,6 +220,17 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       setErrorMessage(err instanceof AuthError ? err.message : 'Registration failed. Please try again.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const copyRecoveryCode = async () => {
+    if (!recoveryCode) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCode);
+      setRecoveryCopied(true);
+      window.setTimeout(() => setRecoveryCopied(false), 2000);
+    } catch {
+      /* clipboard unavailable — the code stays selectable */
     }
   };
 
@@ -671,6 +711,65 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                   </p>
                 </div>
 
+                {/* Your Recovery Code — shown once, stored on GitHub only as sha256(salt + code) */}
+                {recoveryCode && (
+                  <div
+                    className={`mt-6 rounded-2xl border p-4 sm:p-5 transition-colors ${
+                      recoveryNudge && !recoverySaved
+                        ? 'border-amber-400 ring-2 ring-amber-400/40 bg-amber-50/70 dark:border-amber-500/70 dark:bg-amber-950/25'
+                        : 'border-blue-200 bg-blue-50/60 dark:border-blue-900/60 dark:bg-blue-950/20'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                      <p className="text-xs font-black uppercase tracking-widest text-blue-700 dark:text-blue-300">
+                        Your Recovery Code
+                      </p>
+                    </div>
+                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="min-w-0 break-all font-mono text-xl font-black tracking-[0.12em] text-neutral-900 sm:text-2xl dark:text-white">
+                        {recoveryCode}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={copyRecoveryCode}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-white px-4 py-2 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50 dark:border-blue-800 dark:bg-[#161622] dark:text-blue-300 dark:hover:bg-blue-950/40 cursor-pointer"
+                      >
+                        {recoveryCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {recoveryCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      Shown once — the only way to reset your password. It&apos;s stored on GitHub as an
+                      salted, then hashed secret — no one can read it back, including us.
+                    </p>
+                    <label
+                      className={`mt-3 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 transition-colors dark:text-neutral-200 ${
+                        recoveryNudge && !recoverySaved
+                          ? 'bg-amber-100/80 dark:bg-amber-900/30'
+                          : 'bg-white/60 dark:bg-white/5'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={recoverySaved}
+                        onChange={(e) => {
+                          setRecoverySaved(e.target.checked);
+                          if (e.target.checked) setRecoveryNudge(false);
+                        }}
+                        className="h-4 w-4 shrink-0 rounded accent-blue-600 cursor-pointer"
+                      />
+                      I&apos;ve saved it — I can reach this code when I need to sign back in.
+                    </label>
+                    {recoveryNudge && !recoverySaved && (
+                      <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        Please confirm you&apos;ve saved your recovery code before continuing.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {result.dispatch === 'dispatched' ? (
                   <div className="mt-6 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-4 text-xs leading-relaxed text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
@@ -694,7 +793,15 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                 <div className="mt-6 space-y-3">
                   <button
                     type="button"
-                    onClick={() => onSuccess(result.user)}
+                    onClick={() => {
+                      // Soft gate: without the confirmation the click highlights
+                      // the recovery panel instead of hard-blocking with a modal.
+                      if (recoveryCode && !recoverySaved) {
+                        setRecoveryNudge(true);
+                        return;
+                      }
+                      onSuccess(result.user);
+                    }}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-600/25 transition-all hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 cursor-pointer"
                   >
                     Enter your workspace

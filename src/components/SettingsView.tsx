@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Settings,
   Shield,
@@ -22,11 +22,27 @@ import {
   Moon,
   Sparkles,
   Award,
-  ChevronRight
+  ChevronRight,
+  KeyRound,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
 import { ROLE_MAP } from '../data/ecosystem';
 import type { EcosystemRoleId } from '../data/ecosystem';
+import { getCollection, getUsersIndex, type UserRecord } from '../lib/db/client';
+import {
+  passwordIssue,
+  hashPassword,
+  verifyPassword,
+  recoveryProof,
+  parseRecoveryRecord,
+  BCRYPT_COST,
+} from '../lib/auth';
+import { dispatchPasswordReset } from '../lib/db/writeBridge';
+
+/** DB user record widened with the optional recovery block (pre-recovery records lack it). */
+type DbUserRecord = UserRecord & { recovery?: unknown };
 
 interface SettingsViewProps {
   currentUser: DoctorProfile;
@@ -42,7 +58,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToggleDarkMode,
   onUpdateProfile,
 }) => {
-  const [activeTab, setActiveTab] = useState<'practice' | 'hipaa' | 'notifications' | 'credentials' | 'appearance'>('practice');
+  const [activeTab, setActiveTab] = useState<'practice' | 'security' | 'hipaa' | 'notifications' | 'credentials' | 'appearance'>('practice');
 
   // Interactive settings state
   const [openForReferrals, setOpenForReferrals] = useState(currentUser.openTo?.referrals ?? true);
@@ -57,6 +73,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [notifyEndorsements, setNotifyEndorsements] = useState(true);
   const [notifyCeReminders, setNotifyCeReminders] = useState(true);
   const [isSavedToast, setIsSavedToast] = useState(false);
+
+  // ---- Password & recovery (security tab) ----
+  // The DB user file is the credential source of truth: fetch it by id (the
+  // same index → users/<file> path AuthContext.refreshFromDb uses) to verify
+  // the current password client-side and read the recovery record + rotatedAt.
+  const [secRecord, setSecRecord] = useState<DbUserRecord | null>(null);
+  const [secRecordState, setSecRecordState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+  const [secCurrentPassword, setSecCurrentPassword] = useState('');
+  const [secRecoveryCode, setSecRecoveryCode] = useState('');
+  const [secNewPassword, setSecNewPassword] = useState('');
+  const [secConfirmPassword, setSecConfirmPassword] = useState('');
+  const [secSubmitting, setSecSubmitting] = useState(false);
+  const [secError, setSecError] = useState('');
+  const [secNotice, setSecNotice] = useState('');
+  const [secNoticeQueued, setSecNoticeQueued] = useState(false);
 
   // Re-sync the toggles when the underlying profile changes (login,
   // hydration merge) — otherwise they keep the first mount's snapshot.
@@ -92,8 +123,119 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     currentUser.profession ?? (/\bOD\b|optometrist|optometric/i.test(titleSignature) ? 'optometrist' : undefined);
   const professionRole = professionId ? ROLE_MAP[professionId] : undefined;
 
+  /* --------------------------- password & recovery --------------------------- */
+
+  const loadSecurityRecord = useCallback(async () => {
+    setSecRecordState('loading');
+    try {
+      const index = await getUsersIndex();
+      const entry = Object.values(index).find((e) => e.id === currentUser.id);
+      if (!entry) {
+        setSecRecord(null);
+        setSecRecordState('missing');
+        return;
+      }
+      const record = await getCollection<DbUserRecord>(`users/${entry.file}`);
+      setSecRecord(record);
+      setSecRecordState('ready');
+    } catch {
+      setSecRecord(null);
+      setSecRecordState('error');
+    }
+  }, [currentUser.id]);
+
+  useEffect(() => {
+    if (activeTab === 'security') void loadSecurityRecord();
+  }, [activeTab, loadSecurityRecord]);
+
+  const secRecovery = secRecord ? parseRecoveryRecord(secRecord.recovery) : null;
+  const secRotatedAt = secRecord
+    ? new Date(secRecord.credential.rotatedAt).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : null;
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (secSubmitting) return;
+    setSecError('');
+    setSecNotice('');
+    if (secRecordState === 'loading') {
+      setSecError('Still loading your credential record — try again in a moment.');
+      return;
+    }
+    if (!secRecord) {
+      setSecError(
+        secRecordState === 'missing'
+          ? 'Your account hasn\u2019t synced to the central database yet. Once your registration has been merged, you can rotate your password here.'
+          : 'Could not reach the credential database. Check your connection and try again.',
+      );
+      return;
+    }
+    if (!secCurrentPassword) {
+      setSecError('Enter your current password first.');
+      return;
+    }
+    if (!secRecovery) {
+      setSecError('This account has no recovery code on file — contact support to change your password.');
+      return;
+    }
+    if (!secRecoveryCode.trim()) {
+      setSecError('Enter your recovery code — it authorizes the credential change.');
+      return;
+    }
+    const pwIssue = passwordIssue(secNewPassword);
+    if (pwIssue) {
+      setSecError(pwIssue);
+      return;
+    }
+    if (secNewPassword !== secConfirmPassword) {
+      setSecError('Passwords do not match.');
+      return;
+    }
+    setSecSubmitting(true);
+    try {
+      const currentOk = await verifyPassword(secCurrentPassword, secRecord.credential.hash);
+      if (!currentOk) {
+        setSecError('Your current password doesn\u2019t match our records.');
+        return;
+      }
+      const proof = await recoveryProof(secRecoveryCode, secRecovery.salt);
+      if (!proof || proof !== secRecovery.hash.toLowerCase()) {
+        setSecError('That recovery code doesn\u2019t match the one on file.');
+        return;
+      }
+      const hash = await hashPassword(secNewPassword);
+      // Same recovery record (the user still holds that code) — only the
+      // bcrypt credential rotates.
+      const result = await dispatchPasswordReset(secRecord.id, {
+        proof,
+        credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash },
+        recovery: { algo: 'sha256', salt: secRecovery.salt, hash: secRecovery.hash },
+      });
+      if (result === 'dispatched') {
+        setSecNoticeQueued(false);
+        setSecNotice('Password updated — sign in with your new password next time. Your recovery code is unchanged.');
+        setSecCurrentPassword('');
+        setSecRecoveryCode('');
+        setSecNewPassword('');
+        setSecConfirmPassword('');
+      } else if (result === 'unconfigured') {
+        setSecNoticeQueued(true);
+        setSecNotice('Password change queued — this build has no write bridge configured, so it applies once syncing is available.');
+      } else {
+        setSecError('The password change couldn\u2019t be submitted. Check your connection and try again.');
+      }
+    } finally {
+      setSecSubmitting(false);
+    }
+  };
+
   const navItems = [
     { id: 'practice' as const, label: 'Practice & Specialty', icon: Building, desc: 'Clinic setup, referrals & clinical scope' },
+    { id: 'security' as const, label: 'Password & Recovery', icon: KeyRound, desc: 'Rotate your credential & recovery status' },
     { id: 'credentials' as const, label: 'Licensing & Verification', icon: ShieldCheck, desc: 'License, NPI & council IDs' },
     { id: 'hipaa' as const, label: 'HIPAA & Diagnostic Vault', icon: Shield, desc: 'De-identification rules & scan formats' },
     { id: 'notifications' as const, label: 'Clinical Alerts', icon: Bell, desc: 'Consult mentions, pearls & rounds' },
@@ -288,7 +430,182 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
-          {/* TAB 2: CREDENTIALS & LICENSING */}
+          {/* TAB 2: PASSWORD & RECOVERY */}
+          {activeTab === 'security' && (
+            <div className="space-y-6 animate-in fade-in duration-150">
+              <div>
+                <h2 className="text-base font-extrabold text-neutral-900 dark:text-white">
+                  Password &amp; Recovery
+                </h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  Rotate your bcrypt credential and check the recovery code that unlocks password resets from any lost device.
+                </p>
+              </div>
+
+              {/* Status — read from the DB user file (credential + recovery blocks) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <Lock className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                    <p className="text-xs font-bold text-neutral-900 dark:text-white">Current credential</p>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    {secRecordState === 'ready' && secRecord
+                      ? `bcrypt · cost ${secRecord.credential.cost} · rotated ${secRotatedAt}`
+                      : secRecordState === 'loading'
+                        ? 'Loading from FocusLinks-DBv2…'
+                        : secRecordState === 'missing'
+                          ? 'Pending sync — your registration hasn\u2019t been merged into the DB yet.'
+                          : 'Could not load the credential record right now.'}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <KeyRound className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                    <p className="text-xs font-bold text-neutral-900 dark:text-white">Recovery code</p>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    {secRecordState === 'ready'
+                      ? secRecovery
+                        ? 'On file — set up at registration. Stored only as sha256(salt + code).'
+                        : 'No recovery code on file — contact support.'
+                      : secRecordState === 'loading'
+                        ? 'Loading from FocusLinks-DBv2…'
+                        : secRecordState === 'missing'
+                          ? 'Pending sync — activates when your registration is merged.'
+                          : 'Could not load the recovery status right now.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Result notice — applied or queued */}
+              {secNotice && (
+                <div
+                  className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+                    secNoticeQueued
+                      ? 'border-amber-200/80 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+                      : 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                  }`}
+                  role="status"
+                >
+                  {secNoticeQueued ? <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />}
+                  <span>{secNotice}</span>
+                </div>
+              )}
+
+              {/* Change form — current password + recovery code authorize the rotation */}
+              <form onSubmit={handlePasswordChange} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="sec-current-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                      Current password
+                    </label>
+                    <input
+                      id="sec-current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={secCurrentPassword}
+                      onChange={(e) => {
+                        setSecCurrentPassword(e.target.value);
+                        if (secError) setSecError('');
+                      }}
+                      placeholder="Verify it's really you"
+                      disabled={secSubmitting}
+                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sec-recovery-code" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                      Recovery code
+                    </label>
+                    <input
+                      id="sec-recovery-code"
+                      type="text"
+                      autoComplete="off"
+                      value={secRecoveryCode}
+                      onChange={(e) => {
+                        setSecRecoveryCode(e.target.value.toUpperCase());
+                        if (secError) setSecError('');
+                      }}
+                      placeholder="FL-XXXX-XXXX-XXXX"
+                      disabled={secSubmitting}
+                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold tracking-wider text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sec-new-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                      New password
+                    </label>
+                    <input
+                      id="sec-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secNewPassword}
+                      onChange={(e) => {
+                        setSecNewPassword(e.target.value);
+                        if (secError) setSecError('');
+                      }}
+                      placeholder="8+ characters, letters + digits"
+                      disabled={secSubmitting}
+                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sec-confirm-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                      Confirm new password
+                    </label>
+                    <input
+                      id="sec-confirm-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secConfirmPassword}
+                      onChange={(e) => {
+                        setSecConfirmPassword(e.target.value);
+                        if (secError) setSecError('');
+                      }}
+                      placeholder="Repeat your new password"
+                      disabled={secSubmitting}
+                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+
+                {secError && (
+                  <div
+                    className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-xs font-semibold text-red-700 dark:text-red-300"
+                    role="alert"
+                  >
+                    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                    <span>{secError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p className="text-[11px] text-neutral-400 dark:text-neutral-500 max-w-sm leading-relaxed">
+                    Both checks are required: the recovery code is the only credential-write path — it proves
+                    custody without ever revealing the password.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={
+                      secSubmitting ||
+                      secRecordState === 'loading' ||
+                      !secCurrentPassword ||
+                      !secRecoveryCode.trim() ||
+                      !secNewPassword ||
+                      !secConfirmPassword
+                    }
+                    className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-97 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0"
+                  >
+                    {secSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {secSubmitting ? 'Hashing & dispatching…' : 'Update password'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* TAB 3: CREDENTIALS & LICENSING */}
           {activeTab === 'credentials' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <div>
@@ -386,7 +703,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
-          {/* TAB 3: HIPAA & DIAGNOSTIC VAULT */}
+          {/* TAB 4: HIPAA & DIAGNOSTIC VAULT */}
           {activeTab === 'hipaa' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <div>
@@ -441,7 +758,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
-          {/* TAB 4: NOTIFICATIONS */}
+          {/* TAB 5: NOTIFICATIONS */}
           {activeTab === 'notifications' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <div>
@@ -496,7 +813,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
-          {/* TAB 5: APPEARANCE & VIEWER */}
+          {/* TAB 6: APPEARANCE & VIEWER */}
           {activeTab === 'appearance' && (
             <div className="space-y-6 animate-in fade-in duration-150">
               <div>

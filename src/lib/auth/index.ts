@@ -11,6 +11,15 @@ export type { AuthSessionUser } from './session';
 export { getBackoffMs, recordFailure, resetFailures } from './throttle';
 export { passwordIssue, hashPassword, verifyPassword, BCRYPT_COST } from './passwords';
 export {
+  generateRecoveryCode,
+  recoveryRecord,
+  recoveryProof,
+  verifyRecoveryCode,
+  parseRecoveryRecord,
+  RECOVERY_CODE_PATTERN,
+} from './passwords';
+export type { RecoveryRecord } from './passwords';
+export {
   listPendingRegistrations,
   addPendingRegistration,
   findPendingRegistrationByEmailSha,
