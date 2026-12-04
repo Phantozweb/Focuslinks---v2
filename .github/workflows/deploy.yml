@@ -37,11 +37,6 @@ jobs:
 
       - name: Build with Vite
         run: npm run build
-        env:
-          # PAT (scoped to FocusLinks-DBv2, Contents: Read/Write) that lets the
-          # app trigger the DB ingest workflow from the browser. The secret only
-          # pulls the trigger — the Action does the writing with its own token.
-          VITE_DB_WRITE_TOKEN: ${{ secrets.DB_WRITE_TOKEN }}
 
       # SPA fallback: unknown routes serve the app instead of GitHub's 404
       - name: Create SPA 404 fallback
