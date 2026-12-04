@@ -26,6 +26,9 @@ import {
   KeyRound,
   AlertCircle,
   Loader2,
+  CreditCard,
+  Copy,
+  QrCode,
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
 import { ROLE_MAP } from '../data/ecosystem';
@@ -37,12 +40,95 @@ import {
   verifyPassword,
   recoveryProof,
   parseRecoveryRecord,
+  generateRecoveryCode,
+  recoveryRecord,
   BCRYPT_COST,
 } from '../lib/auth';
-import { dispatchPasswordReset } from '../lib/db/writeBridge';
+import { dispatchPasswordReset, dispatchVaultBackup, type DispatchResult } from '../lib/db/writeBridge';
+import { buildVaultCardPng, buildHashQrPng, downloadDataUrl, vaultFingerprint } from '../lib/vault/vaultCard';
 
 /** DB user record widened with the optional recovery block (pre-recovery records lack it). */
 type DbUserRecord = UserRecord & { recovery?: unknown };
+
+/**
+ * Vault-backup sync mirror (localStorage contract, shared with the
+ * registration flow): key `focuslinks-vault-backup-v1` holds a single JSON
+ * `{ at: ISO string, result: 'dispatched' | 'unconfigured' | 'failed' }`
+ * recording the LAST backup dispatch attempt. The registration path writes
+ * the same key when the sign-up dispatch carries the initial vault payload;
+ * this view reads it for the sync status line and rewrites it after every
+ * re-issue attempt. Absent key → "No backup synced yet".
+ */
+const VAULT_BACKUP_MIRROR_KEY = 'focuslinks-vault-backup-v1';
+
+type VaultBackupMirror = { at: string; result: string };
+
+function readVaultBackupMirror(): VaultBackupMirror | null {
+  try {
+    const raw = window.localStorage.getItem(VAULT_BACKUP_MIRROR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; result?: unknown };
+    if (typeof parsed.at !== 'string' || typeof parsed.result !== 'string') return null;
+    return { at: parsed.at, result: parsed.result };
+  } catch {
+    return null;
+  }
+}
+
+function writeVaultBackupMirror(result: DispatchResult): VaultBackupMirror {
+  const mirror: VaultBackupMirror = { at: new Date().toISOString(), result };
+  try {
+    window.localStorage.setItem(VAULT_BACKUP_MIRROR_KEY, JSON.stringify(mirror));
+  } catch {
+    /* storage blocked/full — the in-page status line still shows the result */
+  }
+  return mirror;
+}
+
+/** Download name for the printed vault card PNG (file-system safe). */
+function vaultCardFilename(id: string, membershipId: string | null): string {
+  const slug = (membershipId || id).replace(/[^a-zA-Z0-9_-]+/g, '-') || 'member';
+  return `focuslinks-vault-card-${slug}.png`;
+}
+
+const MIRROR_RESULT_LABEL: Record<string, string> = {
+  dispatched: 'backup synced',
+  unconfigured: 'backup queued — no write bridge configured',
+  failed: 'backup sync failed',
+};
+
+/** One fire-and-forget dispatch status line (pending / dispatched / queued / failed). */
+const VaultDispatchLine: React.FC<{ label: string; status: DispatchResult | null }> = ({ label, status }) => (
+  <div className="flex items-start gap-2 text-[11px] font-semibold leading-relaxed">
+    {status === null ? (
+      <>
+        <Loader2 className="h-3.5 w-3.5 mt-0.5 animate-spin text-blue-500 shrink-0" aria-hidden="true" />
+        <span className="text-neutral-500 dark:text-neutral-400">{label}: dispatching…</span>
+      </>
+    ) : status === 'dispatched' ? (
+      <>
+        <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 text-emerald-500 shrink-0" aria-hidden="true" />
+        <span className="text-emerald-700 dark:text-emerald-300">
+          {label}: dispatched — applies when the FocusLinks-DBv2 ingest workflow merges.
+        </span>
+      </>
+    ) : status === 'unconfigured' ? (
+      <>
+        <AlertCircle className="h-3.5 w-3.5 mt-0.5 text-amber-500 shrink-0" aria-hidden="true" />
+        <span className="text-amber-700 dark:text-amber-300">
+          {label}: queued — this build has no write bridge configured, so it applies once syncing is available.
+        </span>
+      </>
+    ) : (
+      <>
+        <AlertCircle className="h-3.5 w-3.5 mt-0.5 text-red-500 shrink-0" aria-hidden="true" />
+        <span className="text-red-700 dark:text-red-300">
+          {label}: failed — check your connection, then re-issue the card to retry.
+        </span>
+      </>
+    )}
+  </div>
+);
 
 interface SettingsViewProps {
   currentUser: DoctorProfile;
@@ -80,6 +166,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // the current password client-side and read the recovery record + rotatedAt.
   const [secRecord, setSecRecord] = useState<DbUserRecord | null>(null);
   const [secRecordState, setSecRecordState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+
+  // vaultFingerprint is async (WebCrypto sha256) — resolve into state, never render a Promise.
+  const [credFingerprint, setCredFingerprint] = useState('');
+  useEffect(() => {
+    let alive = true;
+    if (secRecordState === 'ready' && secRecord) {
+      vaultFingerprint(secRecord.credential.hash)
+        .then((f) => { if (alive) setCredFingerprint(f); })
+        .catch(() => { if (alive) setCredFingerprint(''); });
+    } else if (alive) {
+      setCredFingerprint('');
+    }
+    return () => { alive = false; };
+  }, [secRecordState, secRecord]);
   const [secCurrentPassword, setSecCurrentPassword] = useState('');
   const [secRecoveryCode, setSecRecoveryCode] = useState('');
   const [secNewPassword, setSecNewPassword] = useState('');
@@ -88,6 +188,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [secError, setSecError] = useState('');
   const [secNotice, setSecNotice] = useState('');
   const [secNoticeQueued, setSecNoticeQueued] = useState(false);
+
+  // ---- Vault card re-issue (security tab) ----
+  // The plaintext recovery code is never stored server-side (only sha256(salt
+  // + code)), so a lost card can't be rebuilt from the DB — re-issuing mints a
+  // NEW code + record, retires the old one via dispatchPasswordReset (proof of
+  // custody of the OLD code, credential hash unchanged) and pushes the fresh
+  // card PNGs through dispatchVaultBackup.
+  const [vcCurrentPassword, setVcCurrentPassword] = useState('');
+  const [vcRecoveryCode, setVcRecoveryCode] = useState('');
+  const [vcSubmitting, setVcSubmitting] = useState(false);
+  const [vcError, setVcError] = useState('');
+  const [vcNewCode, setVcNewCode] = useState('');
+  const [vcCardPng, setVcCardPng] = useState<string | null>(null);
+  const [vcHashQrPng, setVcHashQrPng] = useState<string | null>(null);
+  const [vcSavedChecked, setVcSavedChecked] = useState(false);
+  const [vcCopied, setVcCopied] = useState(false);
+  const [vcResetStatus, setVcResetStatus] = useState<DispatchResult | null>(null);
+  const [vcBackupStatus, setVcBackupStatus] = useState<DispatchResult | null>(null);
+  const [vcBackupMirror, setVcBackupMirror] = useState<VaultBackupMirror | null>(null);
 
   // Re-sync the toggles when the underlying profile changes (login,
   // hydration merge) — otherwise they keep the first mount's snapshot.
@@ -145,7 +264,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [currentUser.id]);
 
   useEffect(() => {
-    if (activeTab === 'security') void loadSecurityRecord();
+    if (activeTab === 'security') {
+      void loadSecurityRecord();
+      // Re-read the sync mirror each time the tab opens — the registration
+      // flow writes the same key, so it may have changed since mount.
+      setVcBackupMirror(readVaultBackupMirror());
+    }
   }, [activeTab, loadSecurityRecord]);
 
   const secRecovery = secRecord ? parseRecoveryRecord(secRecord.recovery) : null;
@@ -156,6 +280,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         day: 'numeric',
       })
     : null;
+
+  // Stable download names for the generated vault artifacts.
+  const vaultCardFile = secRecord
+    ? vaultCardFilename(secRecord.id, secRecord.membershipId)
+    : 'focuslinks-vault-card.png';
+  const vaultHashQrFile = secRecord
+    ? `focuslinks-hash-qr-${secRecord.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}.png`
+    : 'focuslinks-hash-qr.png';
+
+  // The re-issue form hides once a fresh card exists this session. If the
+  // credential dispatch FAILED, the DB still holds the previous recovery
+  // record — the old code still verifies, so surface the form again and let a
+  // re-issue rebuild the card AND retry the sync in one consistent step.
+  const reissueFormVisible = !vcCardPng || vcResetStatus === 'failed';
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,6 +368,134 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
     } finally {
       setSecSubmitting(false);
+    }
+  };
+
+  /* ------------------------- vault card re-issue flow ------------------------ */
+
+  const handleCopyVaultCode = async () => {
+    if (!vcNewCode) return;
+    try {
+      await navigator.clipboard.writeText(vcNewCode);
+      setVcCopied(true);
+      window.setTimeout(() => setVcCopied(false), 2500);
+    } catch {
+      // Clipboard API unavailable (non-secure origin) — the code stays in a
+      // readonly input so it can be selected and copied manually.
+      setVcCopied(false);
+    }
+  };
+
+  const handleReissueVaultCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (vcSubmitting) return;
+    setVcError('');
+    if (secRecordState === 'loading') {
+      setVcError('Still loading your credential record — try again in a moment.');
+      return;
+    }
+    if (!secRecord || !secRecovery) {
+      setVcError('No recovery code on file — the card can only be re-issued with the current code.');
+      return;
+    }
+    if (!vcCurrentPassword) {
+      setVcError('Enter your current password first.');
+      return;
+    }
+    if (!vcRecoveryCode.trim()) {
+      setVcError('Enter your current recovery code — it proves you still hold the card.');
+      return;
+    }
+    setVcSubmitting(true);
+    try {
+      // Check 1 — current password vs the DB bcrypt hash (same verify as the
+      // password-change form above).
+      const currentOk = await verifyPassword(vcCurrentPassword, secRecord.credential.hash);
+      if (!currentOk) {
+        setVcError('Your current password doesn\u2019t match our records.');
+        return;
+      }
+      // Check 2 — custody of the CURRENT recovery code: sha256(salt + code)
+      // must equal the stored recovery.hash. This proof is ALSO what retires
+      // the old code in the dispatch below, before it's replaced.
+      const oldProof = await recoveryProof(vcRecoveryCode, secRecovery.salt);
+      if (!oldProof || oldProof !== secRecovery.hash.toLowerCase()) {
+        setVcError('That recovery code doesn\u2019t match the one on file.');
+        return;
+      }
+      // The code itself is never stored server-side, so the card can only be
+      // rebuilt with a NEW code — generate a fresh record now.
+      const newCode = generateRecoveryCode();
+      const newRecovery = await recoveryRecord(newCode);
+      const [qrCardPng, qrHashPng] = await Promise.all([
+        buildVaultCardPng({
+          id: secRecord.id,
+          displayName: secRecord.displayName,
+          email: currentUser.email ?? '',
+          membershipId: secRecord.membershipId ?? '',
+          credential: { hash: secRecord.credential.hash },
+          recovery: { salt: newRecovery.salt },
+          code: newCode,
+        }),
+        buildHashQrPng(secRecord.id, secRecord.credential.hash),
+      ]);
+      setVcNewCode(newCode);
+      setVcCardPng(qrCardPng);
+      setVcHashQrPng(qrHashPng);
+      setVcSavedChecked(false);
+      setVcCopied(false);
+      // Auto-download immediately — this page view is the only place the
+      // plaintext code exists; the card PNG is the durable copy.
+      downloadDataUrl(qrCardPng, vaultCardFilename(secRecord.id, secRecord.membershipId));
+
+      // Fire-and-forget #1 — retire the old code, keep the bcrypt credential
+      // byte-for-byte unchanged: proof = sha256(OLD salt + OLD code), hash =
+      // the current DB credential hash, recovery = the NEW record.
+      void dispatchPasswordReset(secRecord.id, {
+        proof: oldProof,
+        credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash: secRecord.credential.hash },
+        recovery: newRecovery,
+      }).then((result) => setVcResetStatus(result));
+
+      // Fire-and-forget #2 — push the full vault payload (identity + unchanged
+      // credential + NEW recovery + both QR PNGs). Each attempt mirrors into
+      // localStorage under focuslinks-vault-backup-v1.
+      const backupCreatedAt = new Date().toISOString();
+      void dispatchVaultBackup({
+        id: secRecord.id,
+        displayName: secRecord.displayName,
+        email: currentUser.email ?? '',
+        membershipId: secRecord.membershipId,
+        credential: {
+          algo: 'bcrypt',
+          cost: secRecord.credential.cost,
+          hash: secRecord.credential.hash,
+          rotatedAt: secRecord.credential.rotatedAt,
+        },
+        recovery: {
+          algo: 'sha256',
+          salt: newRecovery.salt,
+          hash: newRecovery.hash,
+          rotatedAt: backupCreatedAt,
+        },
+        qrCardPng,
+        qrHashPng,
+        createdAt: backupCreatedAt,
+      })
+        .then((result) => {
+          setVcBackupStatus(result);
+          setVcBackupMirror(writeVaultBackupMirror(result));
+        });
+
+      // The old code no longer authorizes anything once the reset dispatch
+      // lands — drop it from the form and the new-password fields stay out of
+      // this flow entirely (the credential is unchanged).
+      setVcCurrentPassword('');
+      setVcRecoveryCode('');
+    } catch {
+      setVcError('The vault card couldn\u2019t be generated. Check your connection and try again.');
+    } finally {
+      setVcSubmitting(false);
     }
   };
 
@@ -602,6 +868,279 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 </div>
               </form>
+
+              {/* VAULT CARD — printable offline backup. The plaintext code is
+                  never stored server-side, so the card can only be rebuilt
+                  with a NEW code; no recovery on file → registration-only
+                  setup and manual verification remain the sole path. */}
+              <section
+                aria-labelledby="vault-card-heading"
+                className="rounded-2xl border border-neutral-200/70 dark:border-neutral-800 bg-neutral-50/60 dark:bg-[#14141c] p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="h-9 w-9 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <CreditCard className="h-4.5 w-4.5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 id="vault-card-heading" className="text-sm font-extrabold text-neutral-900 dark:text-white">
+                      Vault Card
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed mt-0.5">
+                      A printable PNG carrying your identity, a QR of the credential hash and your recovery code.
+                      The code itself is never stored server-side — re-issuing mints a NEW code and retires the old one.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Status — credential fingerprint (never the hash) + backup sync mirror */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
+                    <div className="flex items-center gap-2 mb-1">
+                      <ShieldCheck className="h-3.5 w-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Credential fingerprint</p>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400 break-all">
+                      {secRecordState === 'ready' && secRecord ? (
+                        <span className="font-mono font-bold text-neutral-800 dark:text-neutral-200">
+                          {credFingerprint || '…'}
+                        </span>
+                      ) : secRecordState === 'loading' ? (
+                        'Loading from FocusLinks-DBv2…'
+                      ) : secRecordState === 'missing' ? (
+                        'Pending sync — available once your registration is merged.'
+                      ) : (
+                        'Could not load the credential record right now.'
+                      )}
+                    </p>
+                    <p className="text-[10px] text-neutral-400 dark:text-neutral-500 mt-1">
+                      Compare against a printed card to verify it — the hash itself is never shown.
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Database className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+                      <p className="text-[11px] font-bold text-neutral-900 dark:text-white">Vault backup sync</p>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      {vcBackupMirror ? (
+                        <>
+                          <span
+                            className={
+                              vcBackupMirror.result === 'dispatched'
+                                ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                : vcBackupMirror.result === 'unconfigured'
+                                  ? 'font-bold text-amber-700 dark:text-amber-300'
+                                  : 'font-bold text-red-700 dark:text-red-300'
+                            }
+                          >
+                            {MIRROR_RESULT_LABEL[vcBackupMirror.result] ?? vcBackupMirror.result}
+                          </span>
+                          {' · '}
+                          {Number.isNaN(new Date(vcBackupMirror.at).getTime())
+                            ? 'unknown time'
+                            : new Date(vcBackupMirror.at).toLocaleString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                                hour: 'numeric',
+                                minute: '2-digit',
+                              })}
+                        </>
+                      ) : (
+                        'No backup synced yet — it syncs automatically at registration, or when you re-issue the card below.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Guard, then result + form */}
+                {secRecordState === 'loading' ? (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400 flex items-center gap-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    Loading your credential record…
+                  </p>
+                ) : secRecordState === 'missing' ? (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Pending sync — the vault card becomes available once your registration has been merged into the DB.
+                  </p>
+                ) : secRecordState === 'error' ? (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Could not load the credential record — the re-issue form stays hidden until it loads.
+                  </p>
+                ) : !secRecovery ? (
+                  <div
+                    className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs font-semibold text-amber-800 dark:text-amber-300"
+                    role="status"
+                  >
+                    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Set up at registration — no recovery code on file. Manual verification is the only path, so the
+                      re-issue form is unavailable.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    {/* Fresh card — preview, code, downloads, acknowledgment, dispatch lines */}
+                    {vcCardPng && (
+                      <div className="rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 bg-emerald-50/60 dark:bg-emerald-950/20 p-4 space-y-3">
+                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          New recovery code issued — save the card before leaving this page.
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-start">
+                          <img
+                            src={vcCardPng}
+                            alt="FocusLinks vault card preview — identity, credential hash QR and the new recovery code"
+                            className="w-full max-w-[240px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white shadow-sm"
+                          />
+                          <div className="space-y-3 min-w-0">
+                            <div>
+                              <p className="text-[11px] font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                                New recovery code — shown once
+                              </p>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <input
+                                  readOnly
+                                  value={vcNewCode}
+                                  aria-label="New recovery code"
+                                  className="w-full sm:w-auto sm:min-w-[13rem] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#16161e] px-3 py-2 text-xs font-mono font-bold tracking-wider text-neutral-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyVaultCode()}
+                                  className="px-3 py-2 rounded-xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 border border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-white font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <Copy className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
+                                  {vcCopied ? 'Copied!' : 'Copy code'}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (vcCardPng && secRecord) downloadDataUrl(vcCardPng, vaultCardFile);
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-97 text-white font-bold text-[11px] shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center gap-1.5"
+                              >
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                Download card (PNG)
+                              </button>
+                              {vcHashQrPng && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (vcHashQrPng && secRecord) downloadDataUrl(vcHashQrPng, vaultHashQrFile);
+                                  }}
+                                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 border border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-white font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <QrCode className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
+                                  Hash QR (PNG)
+                                </button>
+                              )}
+                            </div>
+                            <label className="flex items-start gap-2.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={vcSavedChecked}
+                                onChange={(e) => setVcSavedChecked(e.target.checked)}
+                                className="h-4 w-4 rounded accent-emerald-600 cursor-pointer mt-0.5 shrink-0"
+                              />
+                              <span>
+                                I&apos;ve saved the card / code — this page is the only place the new code is shown,
+                                and the old code stops working once the sync merges.
+                              </span>
+                            </label>
+                            <div className="space-y-1.5 pt-1" aria-live="polite">
+                              <VaultDispatchLine label="Credential sync" status={vcResetStatus} />
+                              <VaultDispatchLine label="Vault backup sync" status={vcBackupStatus} />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {reissueFormVisible && (
+                      <form onSubmit={handleReissueVaultCard} className="space-y-3">
+                        {vcCardPng && vcResetStatus === 'failed' && (
+                          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 leading-relaxed">
+                            The credential sync failed, so the database still holds your previous recovery record —
+                            enter your old code here to re-issue a fresh card and retry the sync.
+                          </p>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="vc-current-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                              Current password
+                            </label>
+                            <input
+                              id="vc-current-password"
+                              type="password"
+                              autoComplete="current-password"
+                              value={vcCurrentPassword}
+                              onChange={(e) => {
+                                setVcCurrentPassword(e.target.value);
+                                if (vcError) setVcError('');
+                              }}
+                              placeholder="Verify it's really you"
+                              disabled={vcSubmitting}
+                              className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="vc-recovery-code" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                              Current recovery code
+                            </label>
+                            <input
+                              id="vc-recovery-code"
+                              type="text"
+                              autoComplete="off"
+                              value={vcRecoveryCode}
+                              onChange={(e) => {
+                                setVcRecoveryCode(e.target.value.toUpperCase());
+                                if (vcError) setVcError('');
+                              }}
+                              placeholder="FL-XXXX-XXXX-XXXX"
+                              disabled={vcSubmitting}
+                              className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold tracking-wider text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                            />
+                          </div>
+                        </div>
+
+                        {vcError && (
+                          <div
+                            className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-xs font-semibold text-red-700 dark:text-red-300"
+                            role="alert"
+                          >
+                            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+                            <span>{vcError}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-3 flex-wrap">
+                          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 max-w-sm leading-relaxed">
+                            Both checks are required. Your password is NOT changed — only the recovery record rotates
+                            and the card is rebuilt around the new code.
+                          </p>
+                          <button
+                            type="submit"
+                            disabled={
+                              vcSubmitting ||
+                              secRecordState !== 'ready' ||
+                              !vcCurrentPassword ||
+                              !vcRecoveryCode.trim()
+                            }
+                            className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-97 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0"
+                          >
+                            {vcSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                            {vcSubmitting ? 'Verifying & building…' : 'Re-issue code & build card'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </>
+                )}
+              </section>
             </div>
           )}
 

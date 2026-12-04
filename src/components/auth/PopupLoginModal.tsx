@@ -15,6 +15,9 @@ import {
   CheckCircle2,
   Loader2,
   Info,
+  AlertTriangle,
+  QrCode,
+  UserCheck,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { NETWORK_TAGLINE_SHORT } from '../../data/ecosystem';
@@ -32,7 +35,12 @@ import {
 } from '../../lib/auth';
 import type { AuthSessionUser, RecoveryRecord } from '../../lib/auth';
 import { getManifest, getUserBySha, clearDbCache, type UserRecord } from '../../lib/db/client';
-import { dispatchPasswordReset } from '../../lib/db/writeBridge';
+import {
+  dispatchPasswordReset,
+  dispatchVaultVerifyRequest,
+} from '../../lib/db/writeBridge';
+import { decodeVaultQr } from '../../lib/vault/vaultCard';
+import jsQR from 'jsqr';
 
 export interface PopupLoginModalProps {
   isOpen: boolean;
@@ -53,6 +61,15 @@ const RESET_CODE_MISMATCH =
   'We couldn\u2019t verify that recovery code. Codes look like FL-XXXX-XXXX-XXXX — check the copy you saved at registration.';
 const RESET_NETWORK_ERROR =
   'Could not reach the credential database. Check your connection and try again.';
+
+// Manual vault verification (human-reviewed fallback from the recovery-code step).
+const MANUAL_REASON_MAX = 500;
+const MANUAL_VERIFY_SENT_NOTICE =
+  'Request sent — the FocusLinks team reviews vault records manually and will contact you.';
+const MANUAL_VERIFY_QUEUED_NOTICE =
+  'Request queued — this build has no write bridge configured, so it sends once syncing is available. The FocusLinks team reviews vault records manually and will contact you.';
+const MANUAL_VERIFY_FAILED_ERROR =
+  'The verification request couldn\u2019t be sent. Check your connection and try again.';
 
 /**
  * Same DB fetch path as AuthContext.login: sha256(email) index lookup with a
@@ -111,6 +128,21 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
   const [resetError, setResetError] = useState('');
   const [resetNotice, setResetNotice] = useState('');
 
+  // Vault Card QR scan (recovery-code step). Image bytes stay inside the
+  // handler closure; state only ever holds the decoded outcome text.
+  const [scanningCard, setScanningCard] = useState(false);
+  const [cardScanNotice, setCardScanNotice] = useState('');
+  const [cardScanKind, setCardScanKind] = useState<'success' | 'warning' | 'error' | null>(null);
+  // Manual (human-reviewed) vault verification — swaps in for the code form.
+  const [manualVerifyOpen, setManualVerifyOpen] = useState(false);
+  const [manualEmail, setManualEmail] = useState('');
+  const [manualReason, setManualReason] = useState('');
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [manualResult, setManualResult] = useState<'sent' | 'queued' | null>(null);
+  const [manualError, setManualError] = useState('');
+  // Focused after a successful QR import so Enter submits the code.
+  const verifyButtonRef = React.useRef<HTMLButtonElement>(null);
+
   // Reset on open
   useEffect(() => {
     if (isOpen) {
@@ -131,6 +163,15 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
       setResetSubmitting(false);
       setResetError('');
       setResetNotice('');
+      setScanningCard(false);
+      setCardScanNotice('');
+      setCardScanKind(null);
+      setManualVerifyOpen(false);
+      setManualEmail('');
+      setManualReason('');
+      setManualSubmitting(false);
+      setManualResult(null);
+      setManualError('');
     }
   }, [isOpen]);
 
@@ -152,11 +193,11 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
   // Escape closes only while idle; the backdrop blocks the same way
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !submitting && !resetSubmitting) onClose();
+      if (e.key === 'Escape' && isOpen && !submitting && !resetSubmitting && !manualSubmitting) onClose();
     };
     if (isOpen) window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, submitting, resetSubmitting, onClose]);
+  }, [isOpen, submitting, resetSubmitting, manualSubmitting, onClose]);
 
   // Lock the page scroll while the dialog is open (restores on unmount/close)
   useEffect(() => {
@@ -201,10 +242,147 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
 
   /* --------------------------- forgot password flow --------------------------- */
 
+  const clearCardScanStatus = () => {
+    setCardScanNotice('');
+    setCardScanKind(null);
+  };
+
+  const clearManualVerifyState = () => {
+    setManualVerifyOpen(false);
+    setManualEmail('');
+    setManualReason('');
+    setManualSubmitting(false);
+    setManualResult(null);
+    setManualError('');
+  };
+
+  const openManualVerify = () => {
+    setResetError('');
+    clearCardScanStatus();
+    setManualEmail(resetEmail.trim());
+    setManualReason('');
+    setManualResult(null);
+    setManualError('');
+    setManualVerifyOpen(true);
+  };
+
+  /**
+   * Vault Card QR import (recovery-code step): the picked image is read fully
+   * on-device — FileReader → Image → canvas (≤1000px long edge) → jsQR →
+   * decodeVaultQr. No image bytes or data URLs reach React state; only the
+   * decoded code/email text does.
+   */
+  const handleVaultCardFile = (file: File | null) => {
+    if (!file || resetStep !== 'code' || resetSubmitting || manualVerifyOpen) return;
+    clearCardScanStatus();
+    setResetError('');
+    setScanningCard(true);
+    const fail = (message: string) => {
+      setCardScanKind('error');
+      setCardScanNotice(message);
+      setScanningCard(false);
+    };
+    const reader = new FileReader();
+    reader.onerror = () =>
+      fail('Could not read that image file. Try a different photo or screenshot.');
+    reader.onload = () => {
+      const dataUrl = reader.result;
+      if (typeof dataUrl !== 'string' || dataUrl.length === 0) {
+        fail('Could not read that image file. Try a different photo or screenshot.');
+        return;
+      }
+      const img = new Image();
+      img.onerror = () =>
+        fail('Could not read that image file. Try a different photo or screenshot.');
+      img.onload = () => {
+        try {
+          const rawWidth = img.naturalWidth || 1;
+          const rawHeight = img.naturalHeight || 1;
+          // Downscale to ≤1000px on the long edge — jsQR is happiest with
+          // modest buffers and phone photos are 4-12MP.
+          const scale = Math.min(1, 1000 / Math.max(rawWidth, rawHeight));
+          const width = Math.max(1, Math.round(rawWidth * scale));
+          const height = Math.max(1, Math.round(rawHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            fail('This browser couldn\u2019t process the image. Try again or type the code instead.');
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const imageData = ctx.getImageData(0, 0, width, height);
+          const raw = jsQR(imageData.data, width, height);
+          const card = raw ? decodeVaultQr(raw.data) : null;
+          if (!card) {
+            fail('Not a FocusLinks vault card.');
+            return;
+          }
+          setResetCode(card.code);
+          if (card.email.trim().toLowerCase() === resetEmail.trim().toLowerCase()) {
+            setCardScanKind('success');
+            setCardScanNotice(`Card scanned — code imported for ${card.email}.`);
+          } else {
+            setCardScanKind('warning');
+            setCardScanNotice(
+              `Card belongs to ${card.email} — the code was imported anyway. Continue only if you know this card is yours.`,
+            );
+          }
+          setScanningCard(false);
+          // Auto-advance: hand focus to the verify button so Enter submits.
+          window.setTimeout(() => verifyButtonRef.current?.focus(), 0);
+        } catch {
+          fail('Could not read that image file. Try a different photo or screenshot.');
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  /* ------------------- Manual vault verification (step 2) ------------------- */
+
+  const handleManualVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (manualSubmitting) return;
+    const emailValue = manualEmail.trim();
+    const reasonValue = manualReason.trim();
+    if (!emailValue || !isValidEmail(emailValue)) {
+      setManualError('Enter the email address you registered with.');
+      return;
+    }
+    if (!reasonValue) {
+      setManualError('Describe your situation so the team can verify you.');
+      return;
+    }
+    setManualSubmitting(true);
+    setManualError('');
+    try {
+      const result = await dispatchVaultVerifyRequest({
+        id: resetUserId || undefined,
+        email: emailValue,
+        reason: reasonValue,
+        requestedAt: new Date().toISOString(),
+      });
+      if (result === 'dispatched') {
+        setManualResult('sent');
+      } else if (result === 'unconfigured') {
+        setManualResult('queued');
+      } else {
+        setManualError(MANUAL_VERIFY_FAILED_ERROR);
+      }
+    } finally {
+      setManualSubmitting(false);
+    }
+  };
+
   const startReset = () => {
     setErrorMessage('');
     setResetError('');
     setResetNotice('');
+    clearCardScanStatus();
+    clearManualVerifyState();
     setResetEmail(email.trim());
     setResetStep('email');
   };
@@ -247,6 +425,8 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
       setResetUserId(record.id);
       setResetRecovery(recovery);
       setResetCode('');
+      clearCardScanStatus();
+      clearManualVerifyState();
       setResetStep('code');
     } finally {
       setResetSubmitting(false);
@@ -264,6 +444,8 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         setResetError(RESET_CODE_MISMATCH);
         return;
       }
+      clearCardScanStatus();
+      clearManualVerifyState();
       setResetStep('newPassword');
     } finally {
       setResetSubmitting(false);
@@ -312,6 +494,8 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         setNewPassword('');
         setConfirmNewPassword('');
         setShowNewPassword(false);
+        clearCardScanStatus();
+        clearManualVerifyState();
         setEmail(resetEmail.trim());
         setPassword('');
       } else if (result === 'unconfigured') {
@@ -339,7 +523,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={() => {
-          if (!submitting && !resetSubmitting) onClose();
+          if (!submitting && !resetSubmitting && !manualSubmitting) onClose();
         }}
         className="fixed inset-0 z-[100] overflow-y-auto bg-neutral-950/70 dark:bg-black/80 backdrop-blur-md"
       >
@@ -363,7 +547,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         {/* Modal Close Button */}
         <button
           onClick={onClose}
-          disabled={submitting || resetSubmitting}
+          disabled={submitting || resetSubmitting || manualSubmitting}
           className="absolute top-5 right-5 h-9 w-9 rounded-full bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 z-20"
           aria-label="Close dialog"
         >
@@ -440,7 +624,9 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
               : resetStep === 'email'
                 ? handleResetEmailSubmit
                 : resetStep === 'code'
-                  ? handleResetCodeSubmit
+                  ? manualVerifyOpen
+                    ? handleManualVerifySubmit
+                    : handleResetCodeSubmit
                   : handleResetPasswordSubmit
           }
           className="px-6 sm:px-8 pb-6 space-y-4"
@@ -651,13 +837,155 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
               </button>
             </>
           ) : resetStep === 'code' ? (
-            <>
+            manualVerifyOpen ? (
+              <>
+                {/* Manual verification — human-reviewed fallback, swaps in for the code form */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearManualVerifyState();
+                    clearCardScanStatus();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to recovery code
+                </button>
+
+                <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#161622] p-4 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 flex items-center justify-center shrink-0">
+                      <UserCheck className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-neutral-900 dark:text-white">
+                        Manual vault verification
+                      </p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
+                        Lost your recovery code? A person on the FocusLinks team checks your vault
+                        record by hand and contacts you at this address — this is reviewed by a
+                        human, not automatic, so it can take a little while.
+                      </p>
+                    </div>
+                  </div>
+
+                  {manualResult ? (
+                    <div
+                      role="status"
+                      className={`flex items-start gap-2 rounded-xl border px-3.5 py-3 text-xs font-semibold ${
+                        manualResult === 'sent'
+                          ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                          : 'border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+                      <span>
+                        {manualResult === 'sent'
+                          ? MANUAL_VERIFY_SENT_NOTICE
+                          : MANUAL_VERIFY_QUEUED_NOTICE}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label htmlFor="fl-manual-email" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                          Registered email
+                        </label>
+                        <div className="relative">
+                          <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
+                          <input
+                            id="fl-manual-email"
+                            type="email"
+                            autoComplete="email"
+                            value={manualEmail}
+                            onChange={(e) => {
+                              setManualEmail(e.target.value);
+                              if (manualError) setManualError('');
+                            }}
+                            disabled={manualSubmitting}
+                            className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-[#1c1c28] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white transition-all outline-hidden disabled:opacity-60"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-baseline justify-between mb-1.5">
+                          <label htmlFor="fl-manual-reason" className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
+                            What happened?
+                          </label>
+                          <span
+                            id="fl-manual-reason-counter"
+                            className={`text-[10px] font-bold tabular-nums ${
+                              manualReason.length >= MANUAL_REASON_MAX
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-neutral-400 dark:text-neutral-500'
+                            }`}
+                          >
+                            {manualReason.length}/{MANUAL_REASON_MAX}
+                          </span>
+                        </div>
+                        <textarea
+                          id="fl-manual-reason"
+                          value={manualReason}
+                          maxLength={MANUAL_REASON_MAX}
+                          rows={4}
+                          aria-describedby="fl-manual-reason-counter"
+                          placeholder="Tell us who you are, when you lost access, and anything that helps us verify you…"
+                          disabled={manualSubmitting}
+                          onChange={(e) => {
+                            setManualReason(e.target.value);
+                            if (manualError) setManualError('');
+                          }}
+                          className="w-full px-4 py-2.5 bg-white dark:bg-[#1c1c28] border border-neutral-200 dark:border-neutral-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-sm text-neutral-900 dark:text-white placeholder-neutral-400 transition-all outline-hidden resize-none disabled:opacity-60"
+                        />
+                      </div>
+
+                      {manualError && (
+                        <div
+                          className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-xs font-semibold text-red-700 dark:text-red-300"
+                          role="alert"
+                        >
+                          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                          <span>{manualError}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={
+                          manualSubmitting ||
+                          manualEmail.trim().length === 0 ||
+                          manualReason.trim().length === 0
+                        }
+                        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 text-white text-sm font-bold shadow-lg shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
+                      >
+                        {manualSubmitting ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Sending request…
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="h-4 w-4" />
+                            Send verification request
+                            <ArrowRight className="h-4 w-4" />
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
               {/* Back to email step */}
               <button
                 type="button"
                 onClick={() => {
                   setResetStep('email');
                   setResetError('');
+                  clearCardScanStatus();
+                  clearManualVerifyState();
                 }}
                 disabled={resetSubmitting}
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer disabled:opacity-50"
@@ -680,6 +1008,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                     onChange={(e) => {
                       setResetCode(e.target.value.toUpperCase());
                       if (resetError) setResetError('');
+                      if (cardScanKind !== null) clearCardScanStatus();
                     }}
                     placeholder="FL-XXXX-XXXX-XXXX"
                     autoComplete="off"
@@ -693,6 +1022,78 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                 </p>
               </div>
 
+              {/* Vault Card QR scan — decoded locally, nothing is uploaded */}
+              <div>
+                <div className="flex items-center gap-3">
+                  <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+                    or scan your Vault Card QR
+                  </span>
+                  <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
+                </div>
+                <label
+                  htmlFor="fl-vault-card-file"
+                  className={`mt-2.5 flex w-full items-center justify-center gap-2.5 rounded-xl border border-dashed px-4 py-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                    scanningCard
+                      ? 'border-blue-300 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300'
+                      : 'border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#161622] text-neutral-600 dark:text-neutral-300 hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-700 dark:hover:border-blue-600 dark:hover:bg-blue-950/30 dark:hover:text-blue-300'
+                  } ${resetSubmitting ? 'pointer-events-none opacity-50' : ''}`}
+                >
+                  <QrCode className="h-4 w-4 shrink-0" />
+                  Scan Vault Card QR from an image
+                </label>
+                <input
+                  id="fl-vault-card-file"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files && e.target.files.length > 0 ? e.target.files[0] : null;
+                    // Clear the value so picking the same file again still fires onChange.
+                    e.target.value = '';
+                    handleVaultCardFile(file);
+                  }}
+                  disabled={resetSubmitting}
+                  className="sr-only"
+                  aria-label="Upload an image of your Vault Card to scan its QR recovery code"
+                />
+                <p className="mt-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
+                  The image is decoded on this device — it never leaves your browser.
+                </p>
+
+                {scanningCard && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 flex items-center gap-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40 px-3.5 py-3 text-xs font-semibold text-blue-700 dark:text-blue-300"
+                  >
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    <span>Reading card image…</span>
+                  </div>
+                )}
+                {!scanningCard && cardScanKind !== null && cardScanNotice && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className={`mt-2 flex items-start gap-2 rounded-xl border px-3.5 py-3 text-xs font-semibold ${
+                      cardScanKind === 'success'
+                        ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                        : cardScanKind === 'warning'
+                          ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                          : 'border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+                    }`}
+                  >
+                    {cardScanKind === 'success' ? (
+                      <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+                    ) : cardScanKind === 'warning' ? (
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                    )}
+                    <span>{cardScanNotice}</span>
+                  </div>
+                )}
+              </div>
+
               {resetError && (
                 <div
                   className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-xs font-semibold text-red-700 dark:text-red-300"
@@ -704,6 +1105,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
               )}
 
               <button
+                ref={verifyButtonRef}
                 type="submit"
                 disabled={resetSubmitting || resetCode.trim().length === 0}
                 className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 text-white text-sm font-bold shadow-lg shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
@@ -721,7 +1123,21 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                   </>
                 )}
               </button>
+
+              {/* No code? Human-reviewed manual verification fallback */}
+              <p className="text-center text-xs text-neutral-500 dark:text-neutral-400 pt-1">
+                No recovery code?{' '}
+                <button
+                  type="button"
+                  onClick={openManualVerify}
+                  disabled={resetSubmitting}
+                  className="font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Request manual verification
+                </button>
+              </p>
             </>
+            )
           ) : (
             <>
               {/* Back to code step */}

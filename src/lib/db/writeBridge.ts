@@ -14,7 +14,8 @@
  * configured the caller falls back to the exportable pending registration.
  *
  * Env (build-time, Vite):
- *   VITE_DB_WRITE_TOKEN — PAT scoped to FocusLinks-DBv2 (Contents: Read/Write)
+ *   VITE_DB_WRITE_TOKEN — PAT scoped to FocusLinks-DBv2 and (same repo scope)
+ *                         the private FocusLinks-Encrypt-DB vault below
  *   VITE_DB_REPO        — defaults to Phantozweb/FocusLinks-DBv2
  */
 
@@ -22,6 +23,15 @@ import type { UserCredential } from './client';
 
 const DB_REPO: string = import.meta.env.VITE_DB_REPO ?? 'Phantozweb/FocusLinks-DBv2';
 const WRITE_TOKEN: string | undefined = import.meta.env.VITE_DB_WRITE_TOKEN;
+
+/**
+ * Private vault repo. Same PAT works — it carries repo scope beyond DBv2.
+ * The split is deliberate: the PUBLIC DBv2 envelopes NEVER receive an email
+ * or raw identity (only the domain, for the tempmail gate, and sha256 email
+ * keys), while anything containing the plaintext email (encrypted-DB backups,
+ * verify requests) is dispatched ONLY to this private vault repo.
+ */
+const VAULT_REPO = 'Phantozweb/FocusLinks-Encrypt-DB';
 
 /** Envelope the DB repo's tools/ingest-registration.js validates and commits. */
 export interface RegistrationDispatch {
@@ -66,9 +76,10 @@ export type DbEventType =
   | 'thread_post'
   | 'circle_message';
 
-/** Trigger the DB ingest workflow. Never throws — callers get a result. */
-async function dispatch(
-  eventType: DbEventType,
+/** Trigger a repository_dispatch on one repo. Never throws — callers get a result. */
+async function dispatchToRepo(
+  repo: string,
+  eventType: string,
   payload: Record<string, unknown>,
   /** keepalive lets pagehide-triggered flushes survive tab unload. */
   options: { keepalive?: boolean } = {},
@@ -78,7 +89,7 @@ async function dispatch(
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetch(`https://api.github.com/repos/${DB_REPO}/dispatches`, {
+    const response = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
       method: 'POST',
       headers: {
         Accept: 'application/vnd.github+json',
@@ -101,6 +112,15 @@ async function dispatch(
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/** Trigger the DB ingest workflow. Never throws — callers get a result. */
+async function dispatch(
+  eventType: DbEventType,
+  payload: Record<string, unknown>,
+  options: { keepalive?: boolean } = {},
+): Promise<DispatchResult> {
+  return dispatchToRepo(DB_REPO, eventType, payload, options);
 }
 
 /** Trigger the DB ingest workflow. Never throws — callers get a result. */
@@ -213,4 +233,71 @@ export async function dispatchCircleMessage(
   message: { id: string; body: string },
 ): Promise<DispatchResult> {
   return dispatch('circle_message', { circleMessage: { id, threadId, message } });
+}
+
+/* --------------------------- private vault repo --------------------------- */
+
+/**
+ * JSON length of a dispatch inner payload; +∞ when it cannot be serialized
+ * (circular/unserializable input) so it always trips the size guard. Never
+ * throws — callers keep the plain DispatchResult contract.
+ */
+function serializedLength(value: unknown): number {
+  try {
+    return JSON.stringify(value)?.length ?? Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+/**
+ * Dispatch input limits: GitHub rejects oversized `repository_dispatch`
+ * bodies, so a payload whose JSON form exceeds this can never be accepted.
+ * The vault QR card/hash PNG dataURLs are small (a few KB each), but a
+ * corrupted or oversized image must not produce a doomed request — the guard
+ * fails BEFORE the fetch, leaving the caller with plain 'failed'.
+ */
+const MAX_DISPATCH_PAYLOAD_CHARS = 60_000;
+
+/**
+ * Backup/restore material for one user, committed by the vault workflow into
+ * the PRIVATE FocusLinks-Encrypt-DB repo. Unlike RegistrationDispatch this
+ * envelope carries the raw email and QR images — it must NEVER be routed to
+ * the public DBv2 (see VAULT_REPO above).
+ */
+export interface VaultBackupPayload {
+  id: string;
+  displayName: string;
+  email: string;
+  membershipId: string | null;
+  credential: { algo: 'bcrypt'; cost: number; hash: string; rotatedAt?: string };
+  recovery: { algo: 'sha256'; salt: string; hash: string; rotatedAt?: string };
+  /** QR card as data:image/png;base64,… */
+  qrCardPng: string;
+  /** QR hash as data:image/png;base64,… */
+  qrHashPng: string;
+  createdAt: string;
+}
+
+/** Encrypted-DB backup for one user → private vault (event `vault_backup`). */
+export async function dispatchVaultBackup(payload: VaultBackupPayload): Promise<DispatchResult> {
+  const inner = { vaultBackup: payload };
+  if (serializedLength(inner) > MAX_DISPATCH_PAYLOAD_CHARS) return 'failed';
+  return dispatchToRepo(VAULT_REPO, 'vault_backup', inner);
+}
+
+/**
+ * Vault verify request: ask the vault operator to confirm/re-issue the
+ * encrypted DB for an account (event `vault_verify_request`). Contains the
+ * raw email → dispatched to the private vault repo only.
+ */
+export async function dispatchVaultVerifyRequest(payload: {
+  id?: string;
+  email: string;
+  reason: string;
+  requestedAt: string;
+}): Promise<DispatchResult> {
+  const inner = { vaultVerifyRequest: payload };
+  if (serializedLength(inner) > MAX_DISPATCH_PAYLOAD_CHARS) return 'failed';
+  return dispatchToRepo(VAULT_REPO, 'vault_verify_request', inner);
 }

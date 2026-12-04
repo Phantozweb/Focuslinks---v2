@@ -15,6 +15,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  QrCode,
   ShieldCheck,
   Sparkles,
   User,
@@ -33,7 +34,12 @@ import {
   recoveryRecord,
 } from '../../lib/auth';
 import type { AuthSessionUser, PendingRegistrationRecord, RecoveryRecord } from '../../lib/auth';
-import { dispatchRegistration, dbWriteConfigured } from '../../lib/db/writeBridge';
+import { buildVaultCardPng, buildHashQrPng, downloadDataUrl } from '../../lib/vault/vaultCard';
+import {
+  dispatchRegistration,
+  dbWriteConfigured,
+  dispatchVaultBackup,
+} from '../../lib/db/writeBridge';
 import type { DispatchResult } from '../../lib/db/writeBridge';
 
 export interface OnboardingPageProps {
@@ -86,8 +92,23 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const [recoverySaved, setRecoverySaved] = useState(false);
   const [recoveryNudge, setRecoveryNudge] = useState(false);
   const [recoveryCopied, setRecoveryCopied] = useState(false);
+  // One-time Vault Card — rendered to PNG from the SAME recovery record that
+  // rides in the registration payload. Generation is non-fatal: on failure the
+  // panel degrades to the plain code + "wrote it down" path.
+  const [vaultCardPng, setVaultCardPng] = useState<string | null>(null);
+  const [vaultHashQrPng, setVaultHashQrPng] = useState<string | null>(null);
+  /** True once the card PNG was downloaded — one of the two soft-gate unlocks. */
+  const [vaultCardDownloaded, setVaultCardDownloaded] = useState(false);
+  /** Explicit "no download" acknowledgment — the other soft-gate unlock. */
+  const [wroteItDown, setWroteItDown] = useState(false);
+  /** Result of the fire-and-forget vault backup dispatch (null = pending). */
+  const [vaultBackupStatus, setVaultBackupStatus] = useState<DispatchResult | null>(null);
 
   const selectedRole = roleId ? ROLE_MAP[roleId] : undefined;
+
+  // Soft-gate unlock: a real vault-card download OR the explicit "I wrote it
+  // down instead" acknowledgment is required before "I've saved it" can count.
+  const canConfirm = vaultCardDownloaded || wroteItDown;
 
   // Scroll to top on step change so each stage starts framed
   useEffect(() => {
@@ -185,15 +206,68 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       // along in the registration envelope. Crypto is deliberately non-fatal —
       // registration must never break because a code could not be minted.
       let recovery: RecoveryRecord | null = null;
+      let recoveryCodeValue: string | null = null;
       try {
-        const code = generateRecoveryCode();
-        recovery = await recoveryRecord(code);
-        setRecoveryCode(code);
+        recoveryCodeValue = generateRecoveryCode();
+        recovery = await recoveryRecord(recoveryCodeValue);
+        setRecoveryCode(recoveryCodeValue);
         setRecoverySaved(false);
         setRecoveryNudge(false);
         setRecoveryCopied(false);
+        setVaultCardPng(null);
+        setVaultHashQrPng(null);
+        setVaultCardDownloaded(false);
+        setWroteItDown(false);
+        setVaultBackupStatus(null);
       } catch {
         recovery = null; // proceed without a recovery record rather than fail the signup
+        recoveryCodeValue = null;
+      }
+      // One-time Vault Card + credential-hash QR, rendered off the SAME
+      // recovery record the registration payload carries. Non-fatal like the
+      // crypto guard above — a canvas/QR failure degrades the success panel to
+      // the plain code with the "wrote it down" path instead.
+      let cardPng: string | null = null;
+      let hashQrPng: string | null = null;
+      if (recovery && record && recoveryCodeValue) {
+        try {
+          [cardPng, hashQrPng] = await Promise.all([
+            buildVaultCardPng({
+              id: record.id,
+              displayName: record.displayName,
+              email: record.email,
+              membershipId: record.membershipId ?? user.membershipId ?? '',
+              credential: { hash: record.credential.hash },
+              recovery: { salt: recovery.salt },
+              code: recoveryCodeValue,
+            }),
+            buildHashQrPng(record.id, record.credential.hash),
+          ]);
+        } catch {
+          cardPng = null;
+          hashQrPng = null;
+        }
+      }
+      setVaultCardPng(cardPng);
+      setVaultHashQrPng(hashQrPng);
+      // Fire-and-forget vault backup — only fired once both PNGs exist. The
+      // dispatcher never throws and must never block the success screen; the
+      // catch is belt-and-braces and stays silent, matching this file's
+      // no-console pattern.
+      if (cardPng && hashQrPng && record && recovery) {
+        void dispatchVaultBackup({
+          id: record.id,
+          displayName: record.displayName,
+          email: record.email,
+          membershipId: record.membershipId,
+          credential: record.credential,
+          recovery,
+          qrCardPng: cardPng,
+          qrHashPng: hashQrPng,
+          createdAt: new Date().toISOString(),
+        })
+          .then((backupResult) => setVaultBackupStatus(backupResult))
+          .catch(() => setVaultBackupStatus('failed'));
       }
       let dispatch: DispatchResult = 'unconfigured';
       if (record) {
@@ -232,6 +306,35 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
     } catch {
       /* clipboard unavailable — the code stays selectable */
     }
+  };
+
+  /** Download the one-time vault card — this download unlocks the soft gate. */
+  const downloadVaultCard = () => {
+    if (!vaultCardPng || !result) return;
+    try {
+      downloadDataUrl(vaultCardPng, `focuslinks-vault-card-${result.record?.id ?? result.user.id}.png`);
+      setVaultCardDownloaded(true);
+      setRecoveryNudge(false);
+    } catch {
+      /* best-effort — the "I wrote it down instead" path remains available */
+    }
+  };
+
+  /** Download the standalone credential-hash QR (does not gate — no code on it). */
+  const downloadVaultHashQr = () => {
+    if (!vaultHashQrPng || !result) return;
+    try {
+      downloadDataUrl(vaultHashQrPng, `focuslinks-hash-qr-${result.record?.id ?? result.user.id}.png`);
+    } catch {
+      /* best-effort — never blocks the success screen */
+    }
+  };
+
+  /** Explicit no-download acknowledgment — passes the soft gate directly. */
+  const markWroteItDown = () => {
+    setWroteItDown(true);
+    setRecoverySaved(true);
+    setRecoveryNudge(false);
   };
 
   /* ---------------------------------- view ---------------------------------- */
@@ -743,28 +846,114 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       Shown once — the only way to reset your password. It&apos;s stored on GitHub as an
                       salted, then hashed secret — no one can read it back, including us.
                     </p>
-                    <label
-                      className={`mt-3 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 transition-colors dark:text-neutral-200 ${
+
+                    {/* One-time Vault Card — printable PNG of the code + credential hash QR */}
+                    <div className="mt-4 rounded-xl border border-blue-200/80 bg-white/70 p-3 sm:p-4 dark:border-blue-900/50 dark:bg-[#10101a]/70">
+                      <div className="flex items-center gap-2">
+                        <IdCard className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <p className="text-[11px] font-black uppercase tracking-widest text-blue-700 dark:text-blue-300">
+                          One-time Vault Card
+                        </p>
+                      </div>
+                      {vaultCardPng ? (
+                        <img
+                          src={vaultCardPng}
+                          alt={`One-time vault card for ${result.record?.displayName ?? result.user.displayName} — printable backup holding the recovery code and the credential hash QR`}
+                          className="mx-auto mt-3 max-h-[340px] w-auto max-w-full rounded-xl border border-neutral-200 shadow-sm dark:border-neutral-700"
+                        />
+                      ) : (
+                        <p className="mt-3 rounded-lg bg-neutral-100/80 px-3 py-2 text-[11px] font-semibold leading-relaxed text-neutral-500 dark:bg-neutral-800/50 dark:text-neutral-400">
+                          The printable card couldn&apos;t be generated on this device — keep the code above
+                          somewhere safe instead.
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                        <button
+                          type="button"
+                          onClick={downloadVaultCard}
+                          disabled={!vaultCardPng}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 px-4 py-3 text-sm font-black text-white shadow-lg shadow-blue-600/25 transition-all hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none cursor-pointer"
+                        >
+                          <Download className="h-4 w-4" />
+                          Download card (PNG)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadVaultHashQr}
+                          disabled={!vaultHashQrPng}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-300 bg-white px-4 py-3 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-800 dark:bg-[#161622] dark:text-blue-300 dark:hover:bg-blue-950/40 sm:flex-1 cursor-pointer"
+                        >
+                          <QrCode className="h-4 w-4 shrink-0" />
+                          Download hash QR
+                        </button>
+                      </div>
+                      {vaultBackupStatus && (
+                        <p
+                          role="status"
+                          className={`mt-3 flex items-center gap-1.5 text-[11px] font-bold ${
+                            vaultBackupStatus === 'dispatched'
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : vaultBackupStatus === 'failed'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-neutral-500 dark:text-neutral-400'
+                          }`}
+                        >
+                          {vaultBackupStatus === 'dispatched' ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          ) : vaultBackupStatus === 'failed' ? (
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Info className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          {vaultBackupStatus === 'dispatched'
+                            ? 'Vault backup synced to the private FocusLinks-Encrypt-DB'
+                            : vaultBackupStatus === 'failed'
+                              ? 'Vault backup will retry on next credential change'
+                              : 'Vault backup queued (bridge offline)'}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className={`mt-3 rounded-xl px-3 py-2.5 transition-colors ${
                         recoveryNudge && !recoverySaved
                           ? 'bg-amber-100/80 dark:bg-amber-900/30'
                           : 'bg-white/60 dark:bg-white/5'
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={recoverySaved}
-                        onChange={(e) => {
-                          setRecoverySaved(e.target.checked);
-                          if (e.target.checked) setRecoveryNudge(false);
-                        }}
-                        className="h-4 w-4 shrink-0 rounded accent-blue-600 cursor-pointer"
-                      />
-                      I&apos;ve saved it — I can reach this code when I need to sign back in.
-                    </label>
+                      <label className="flex items-start gap-2.5 text-xs font-bold text-neutral-700 dark:text-neutral-200">
+                        <input
+                          type="checkbox"
+                          checked={recoverySaved}
+                          disabled={!canConfirm}
+                          onChange={(e) => {
+                            setRecoverySaved(e.target.checked);
+                            if (e.target.checked) setRecoveryNudge(false);
+                          }}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded accent-blue-600 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        />
+                        <span>I&apos;ve saved it — I can reach this code when I need to sign back in.</span>
+                      </label>
+                      {!canConfirm && (
+                        <p className="mt-1.5 pl-7 text-[11px] font-semibold leading-relaxed text-neutral-500 dark:text-neutral-400">
+                          Download the vault card — or tap &ldquo;I wrote it down instead&rdquo; — to confirm.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={markWroteItDown}
+                        disabled={wroteItDown}
+                        className="mt-2 text-[11px] font-bold text-blue-600 underline underline-offset-2 transition-colors hover:text-blue-700 disabled:cursor-default disabled:opacity-60 dark:text-blue-400 dark:hover:text-blue-300 cursor-pointer"
+                      >
+                        I wrote it down instead
+                      </button>
+                    </div>
                     {recoveryNudge && !recoverySaved && (
                       <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                        Please confirm you&apos;ve saved your recovery code before continuing.
+                        {!canConfirm
+                          ? 'Download your vault card — or tap "I wrote it down instead" — to confirm you\u2019ve saved the code.'
+                          : 'Please confirm you\u2019ve saved your recovery code before continuing.'}
                       </p>
                     )}
                   </div>
@@ -794,9 +983,11 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      // Soft gate: without the confirmation the click highlights
-                      // the recovery panel instead of hard-blocking with a modal.
-                      if (recoveryCode && !recoverySaved) {
+                      // Soft gate: confirmation now requires a vault-card
+                      // download OR the explicit "I wrote it down instead"
+                      // acknowledgment. Without either, the click highlights
+                      // the recovery panel — never a hard block.
+                      if (recoveryCode && (!recoverySaved || !canConfirm)) {
                         setRecoveryNudge(true);
                         return;
                       }
