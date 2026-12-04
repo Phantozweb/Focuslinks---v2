@@ -45,7 +45,7 @@ import {
   BCRYPT_COST,
 } from '../lib/auth';
 import { dispatchPasswordReset, dispatchVaultBackup, type DispatchResult } from '../lib/db/writeBridge';
-import { buildVaultCardPng, buildHashQrPng, downloadDataUrl, vaultFingerprint } from '../lib/vault/vaultCard';
+import { buildVaultCardPng, buildHashQrPng, encodeVaultQr, encodeHashQr, downloadDataUrl, vaultFingerprint } from '../lib/vault/vaultCard';
 
 /** DB user record widened with the optional recovery block (pre-recovery records lack it). */
 type DbUserRecord = UserRecord & { recovery?: unknown };
@@ -427,7 +427,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       // rebuilt with a NEW code — generate a fresh record now.
       const newCode = generateRecoveryCode();
       const newRecovery = await recoveryRecord(newCode);
-      const [qrCardPng, qrHashPng] = await Promise.all([
+      const [qrCardPng, qrHashPng, vcVaultText, vcHashText] = await Promise.all([
         buildVaultCardPng({
           id: secRecord.id,
           displayName: secRecord.displayName,
@@ -438,6 +438,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           code: newCode,
         }),
         buildHashQrPng(secRecord.id, secRecord.credential.hash),
+        encodeVaultQr({ id: secRecord.id, email: currentUser.email ?? '', code: newCode }),
+        encodeHashQr({ id: secRecord.id, credentialHash: secRecord.credential.hash }),
       ]);
       setVcNewCode(newCode);
       setVcCardPng(qrCardPng);
@@ -478,8 +480,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           hash: newRecovery.hash,
           rotatedAt: backupCreatedAt,
         },
-        qrCardPng,
-        qrHashPng,
+        qrVaultText: vcVaultText,
+        qrHashText: vcHashText,
         createdAt: backupCreatedAt,
       })
         .then((result) => {

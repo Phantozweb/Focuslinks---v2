@@ -272,10 +272,9 @@ export interface VaultBackupPayload {
   membershipId: string | null;
   credential: { algo: 'bcrypt'; cost: number; hash: string; rotatedAt?: string };
   recovery: { algo: 'sha256'; salt: string; hash: string; rotatedAt?: string };
-  /** QR card as data:image/png;base64,… */
-  qrCardPng: string;
-  /** QR hash as data:image/png;base64,… */
-  qrHashPng: string;
+  /** Compact QR payload strings — CI renders the PNGs server-side (dataURLs would blow the dispatch size guard). */
+  qrVaultText: string;
+  qrHashText: string;
   createdAt: string;
 }
 

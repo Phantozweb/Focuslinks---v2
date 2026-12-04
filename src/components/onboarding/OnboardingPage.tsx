@@ -34,7 +34,7 @@ import {
   recoveryRecord,
 } from '../../lib/auth';
 import type { AuthSessionUser, PendingRegistrationRecord, RecoveryRecord } from '../../lib/auth';
-import { buildVaultCardPng, buildHashQrPng, downloadDataUrl } from '../../lib/vault/vaultCard';
+import { buildVaultCardPng, buildHashQrPng, encodeVaultQr, encodeHashQr, downloadDataUrl } from '../../lib/vault/vaultCard';
 import {
   dispatchRegistration,
   dbWriteConfigured,
@@ -229,9 +229,11 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       // the plain code with the "wrote it down" path instead.
       let cardPng: string | null = null;
       let hashQrPng: string | null = null;
+      let vaultQrText: string | null = null;
+      let hashQrText: string | null = null;
       if (recovery && record && recoveryCodeValue) {
         try {
-          [cardPng, hashQrPng] = await Promise.all([
+          [cardPng, hashQrPng, vaultQrText, hashQrText] = await Promise.all([
             buildVaultCardPng({
               id: record.id,
               displayName: record.displayName,
@@ -242,10 +244,14 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
               code: recoveryCodeValue,
             }),
             buildHashQrPng(record.id, record.credential.hash),
+            encodeVaultQr({ id: record.id, email: record.email, code: recoveryCodeValue }),
+            encodeHashQr({ id: record.id, credentialHash: record.credential.hash }),
           ]);
         } catch {
           cardPng = null;
           hashQrPng = null;
+          vaultQrText = null;
+          hashQrText = null;
         }
       }
       setVaultCardPng(cardPng);
@@ -254,7 +260,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       // dispatcher never throws and must never block the success screen; the
       // catch is belt-and-braces and stays silent, matching this file's
       // no-console pattern.
-      if (cardPng && hashQrPng && record && recovery) {
+      if (vaultQrText && hashQrText && record && recovery) {
         void dispatchVaultBackup({
           id: record.id,
           displayName: record.displayName,
@@ -262,8 +268,8 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
           membershipId: record.membershipId,
           credential: record.credential,
           recovery,
-          qrCardPng: cardPng,
-          qrHashPng: hashQrPng,
+          qrVaultText: vaultQrText,
+          qrHashText: hashQrText,
           createdAt: new Date().toISOString(),
         })
           .then((backupResult) => setVaultBackupStatus(backupResult))
