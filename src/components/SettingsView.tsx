@@ -44,6 +44,7 @@ import {
   recoveryRecord,
   BCRYPT_COST,
 } from '../lib/auth';
+import { listPendingRegistrations } from '../lib/auth/pending';
 import { dispatchPasswordReset, dispatchVaultBackup, type DispatchResult } from '../lib/db/writeBridge';
 import { buildVaultCardPng, buildHashQrPng, encodeVaultQr, encodeHashQr, downloadDataUrl, vaultFingerprint } from '../lib/vault/vaultCard';
 
@@ -169,6 +170,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // vaultFingerprint is async (WebCrypto sha256) — resolve into state, never render a Promise.
   const [credFingerprint, setCredFingerprint] = useState('');
+  // Card email: prefilled from the LOCAL pending record; the user can type it
+  // (session/DB deliberately carry only sha256(email)).
+  const [pendingEmail] = useState(() => listPendingRegistrations().find((r) => r.id === secRecord?.id)?.email ?? '');
+  useEffect(() => {
+    if (secRecordState === 'ready' && !vcEmail && pendingEmail) setVcEmail(pendingEmail);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secRecordState]);
+
   useEffect(() => {
     let alive = true;
     if (secRecordState === 'ready' && secRecord) {
@@ -197,6 +206,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // card PNGs through dispatchVaultBackup.
   const [vcCurrentPassword, setVcCurrentPassword] = useState('');
   const [vcRecoveryCode, setVcRecoveryCode] = useState('');
+  const [vcEmail, setVcEmail] = useState('');
   const [vcSubmitting, setVcSubmitting] = useState(false);
   const [vcError, setVcError] = useState('');
   const [vcNewCode, setVcNewCode] = useState('');
@@ -408,6 +418,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
     setVcSubmitting(true);
     try {
+      // The card + vault backup need the raw email — form-backed (prefilled
+      // from the LOCAL pending record; session/DB carry sha256 only).
+      const vaultEmail = vcEmail.trim();
+      if (!vaultEmail) {
+        setVcError('Enter the email to print on the card — the app itself only stores its hash.');
+        return;
+      }
       // Check 1 — current password vs the DB bcrypt hash (same verify as the
       // password-change form above).
       const currentOk = await verifyPassword(vcCurrentPassword, secRecord.credential.hash);
@@ -431,14 +448,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         buildVaultCardPng({
           id: secRecord.id,
           displayName: secRecord.displayName,
-          email: currentUser.email ?? '',
+          email: vaultEmail,
           membershipId: secRecord.membershipId ?? '',
           credential: { hash: secRecord.credential.hash },
           recovery: { salt: newRecovery.salt },
           code: newCode,
         }),
         buildHashQrPng(secRecord.id, secRecord.credential.hash),
-        encodeVaultQr({ id: secRecord.id, email: currentUser.email ?? '', code: newCode }),
+        encodeVaultQr({ id: secRecord.id, email: vaultEmail, code: newCode }),
         encodeHashQr({ id: secRecord.id, credentialHash: secRecord.credential.hash }),
       ]);
       setVcNewCode(newCode);
@@ -466,7 +483,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       void dispatchVaultBackup({
         id: secRecord.id,
         displayName: secRecord.displayName,
-        email: currentUser.email ?? '',
+        email: vaultEmail,
         membershipId: secRecord.membershipId,
         credential: {
           algo: 'bcrypt',
@@ -1070,6 +1087,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             enter your old code here to re-issue a fresh card and retry the sync.
                           </p>
                         )}
+                        <div>
+                          <label htmlFor="vc-email" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                            Email printed on the card
+                          </label>
+                          <input
+                            id="vc-email"
+                            type="email"
+                            autoComplete="email"
+                            value={vcEmail}
+                            onChange={(e) => setVcEmail(e.target.value)}
+                            placeholder="you@practice.org"
+                            disabled={vcSubmitting}
+                            className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
+                          />
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label htmlFor="vc-current-password" className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
