@@ -33,7 +33,7 @@ import {
 import { DoctorProfile } from '../types';
 import { ROLE_MAP } from '../data/ecosystem';
 import type { EcosystemRoleId } from '../data/ecosystem';
-import { getCollection, getUsersIndex, type UserRecord } from '../lib/db/client';
+import { getCollection, getUsersIndex, type UserRecord, getManifest } from '../lib/db/client';
 import {
   passwordIssue,
   hashPassword,
@@ -259,6 +259,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const loadSecurityRecord = useCallback(async () => {
     setSecRecordState('loading');
     try {
+      // Security-critical: resolve the manifest REMOTELY first. The bundled
+      // mirror fallback otherwise serves a stale manifest and this tab then
+      // rejects the user's current recovery code (observed live).
+      await getManifest({ fresh: true });
       const index = await getUsersIndex();
       const entry = Object.values(index).find((e) => e.id === currentUser.id);
       if (!entry) {
