@@ -669,7 +669,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                       </p>
                       <p className="mt-1.5 text-[11px] opacity-80">
                         Write it down or screenshot it now. Sign in, then open Settings → Password &amp; Recovery to
-                        download a fresh branded Vault Card with this code.
+                        download a fresh branded Recovery Card with this code.
                       </p>
                     </div>
                   )}
@@ -1052,7 +1052,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                 <div className="flex items-center gap-3">
                   <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
                   <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
-                    or scan your Vault Card QR
+                    or scan your Recovery Card QR
                   </span>
                   <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
                 </div>
@@ -1065,7 +1065,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                   } ${resetSubmitting ? 'pointer-events-none opacity-50' : ''}`}
                 >
                   <QrCode className="h-4 w-4 shrink-0" />
-                  Scan Vault Card QR from an image
+                  Scan Recovery Card QR from an image
                 </label>
                 <input
                   id="fl-vault-card-file"

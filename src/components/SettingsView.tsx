@@ -300,10 +300,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // Stable download names for the generated vault artifacts.
   const vaultCardFile = secRecord
     ? vaultCardFilename(secRecord.id, secRecord.membershipId)
-    : 'focuslinks-vault-card.png';
-  const vaultHashQrFile = secRecord
-    ? `focuslinks-backup-qr-${secRecord.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}.png`
-    : 'focuslinks-hash-qr.png';
+    : 'focuslinks-recovery-card.png';
+  const qrSlug = (secRecord?.membershipId || 'member').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const vaultHashQrFile = `focuslinks-backup-qr-${qrSlug}.png`;
 
   // The re-issue form hides once a fresh card exists this session. If the
   // credential dispatch FAILED, the DB still holds the previous recovery

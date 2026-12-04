@@ -117,7 +117,7 @@ function generateProfileId(takenIds: Set<string>): string {
     const id = `doc-${randomHex(4)}`;
     if (!takenIds.has(id)) return id;
   }
-  throw new AuthError('invalid_input', 'Could not allocate a free profile id. Please try again.');
+  throw new AuthError('invalid_input', 'Could not generate a free profile id. Please try again.');
 }
 
 function generateMembershipId(taken: Set<string>): string {
@@ -127,7 +127,7 @@ function generateMembershipId(taken: Set<string>): string {
     const id = `FL-${(digits[0] % 10000).toString().padStart(4, '0')}-OD`;
     if (!taken.has(id)) return id;
   }
-  throw new AuthError('invalid_input', 'Could not allocate a free membership ID. Please try again.');
+  throw new AuthError('invalid_input', 'Could not generate a free membership ID. Please try again.');
 }
 
 function throttleMessage(backoffMs: number): string {
