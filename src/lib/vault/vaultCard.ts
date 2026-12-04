@@ -130,8 +130,12 @@ export function encodeVaultQr(payload: VaultQrPayload): string {
     throw new VaultCardError('INVALID_INPUT', 'vault QR payload must be an object { id, email, code }');
   }
   const id = requireVaultId(payload.id, 'vault card id');
-  const email = typeof payload.email === 'string' ? payload.email.trim() : '';
-  if (!email) throw new VaultCardError('INVALID_INPUT', 'vault QR payload requires a non-empty email');
+  const rawEmail = typeof payload.email === 'string' ? payload.email.trim() : '';
+  if (!rawEmail) throw new VaultCardError('INVALID_INPUT', 'vault QR payload requires a non-empty email');
+  // QR byte mode has no ECI segment; escape anything outside printable ASCII
+  // (also removes `|`, keeping the payload at exactly 4 segments) — decode
+  // reverses this with decodeURIComponent.
+  const email = escapeEmailSegment(rawEmail);
   const code = canonicalRecoveryCode(typeof payload.code === 'string' ? payload.code : '');
   if (!code) {
     throw new VaultCardError('INVALID_INPUT', 'recovery code does not match the FL-XXXX-XXXX-XXXX format');
@@ -151,10 +155,27 @@ export function decodeVaultQr(text: string): DecodedVaultQr | null {
   const segments = trimmed.split('|');
   if (segments.length !== VAULT_QR_SEGMENT_COUNT) return null;
   const id = segments[1].trim();
-  const email = segments[2].trim();
+  const email = unescapeEmailSegment(segments[2].trim());
   const code = canonicalRecoveryCode(segments[3]);
   if (!VAULT_ID_PATTERN.test(id) || !email || !code) return null;
   return { id, email, code };
+}
+
+/** Percent-escape anything outside printable ASCII so scanners stay byte-safe. */
+function escapeEmailSegment(email: string): string {
+  return email.replace(/[^ -~]/g, (ch) => encodeURIComponent(ch));
+}
+
+/** Reverse {@link escapeEmailSegment}; rejects internal whitespace artifacts. */
+function unescapeEmailSegment(email: string): string {
+  let out = email;
+  try {
+    out = /%[0-9A-Fa-f]{2}/.test(email) ? decodeURIComponent(email) : email;
+  } catch {
+    return '';
+  }
+  if (/\s/.test(out.slice(1).replace(/@/, ''))) return '';
+  return out;
 }
 
 /**
@@ -521,10 +542,9 @@ const HASH_QR_SIZE = 320; // plain QR, ECC M, no monogram
 
 /**
  * Render the plain `FLHASH1` commitment QR (ECC M, no monogram) as a PNG data
- * URL. The `qrcode` canvas renderer snaps to the largest integer module scale
- * that fits the 320px request so modules stay crisp — the typical payload
- * (64-hex commitment, 37 modules) renders at 287×287px. Browser-only —
- * throws `VaultCardError` without a DOM.
+ * URL at a fixed ${HASH_QR_SIZE}×${HASH_QR_SIZE}px (the `qrcode` canvas renderer
+ * nearest-samples modules at a fractional scale — crisp and scanner-safe).
+ * Browser-only — throws `VaultCardError` without a DOM.
  */
 export async function buildHashQrPng(id: string, credentialHash: string): Promise<string> {
   // Payload validation + hashing first (works everywhere); DOM afterwards.
@@ -570,10 +590,12 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 /**
  * Trigger a browser download of a data URL under `filename` (use
  * {@link vaultCardFileName} / {@link hashQrFileName}). Converts to a Blob URL,
- * clicks a detached anchor with `download`, then revokes the object URL.
- * Safe no-op outside a browser or if any step fails.
+ * clicks a detached anchor with `download`, then revokes the object URL after
+ * a generous window (Safari/Firefox abort downloads revoked on the next tick).
+ * Returns true when the click was dispatched; callers gate any
+ * "card downloaded" state on that instead of assuming success.
  */
-export function downloadDataUrl(dataUrl: string, filename: string): void {
+export function downloadDataUrl(dataUrl: string, filename: string): boolean {
   if (
     typeof document === 'undefined' ||
     typeof atob !== 'function' ||
@@ -581,11 +603,11 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
     typeof URL === 'undefined' ||
     typeof URL.createObjectURL !== 'function'
   ) {
-    return;
+    return false;
   }
   try {
     const blob = dataUrlToBlob(dataUrl);
-    if (!blob) return;
+    if (!blob) return false;
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -595,9 +617,11 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    // Revoke after the click has been fully processed by the browser.
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    // Revoke long after the browser has taken ownership of the download.
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return true;
   } catch {
     // Deliberately silent: a failed download must never break the caller.
+    return false;
   }
 }

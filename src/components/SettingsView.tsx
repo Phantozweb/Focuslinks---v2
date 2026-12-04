@@ -170,13 +170,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // vaultFingerprint is async (WebCrypto sha256) — resolve into state, never render a Promise.
   const [credFingerprint, setCredFingerprint] = useState('');
-  // Card email: prefilled from the LOCAL pending record; the user can type it
-  // (session/DB deliberately carry only sha256(email)).
-  const [pendingEmail] = useState(() => listPendingRegistrations().find((r) => r.id === secRecord?.id)?.email ?? '');
+  // Card email: prefilled from the LOCAL pending record once the record id is
+  // known (session/DB deliberately carry only sha256(email)); the user can
+  // always type it — the card is their document.
   useEffect(() => {
-    if (secRecordState === 'ready' && !vcEmail && pendingEmail) setVcEmail(pendingEmail);
+    if (secRecordState !== 'ready' || !secRecord || vcEmail) return;
+    const pendingEmail = listPendingRegistrations().find((r) => r.id === secRecord.id)?.email ?? '';
+    if (pendingEmail) setVcEmail(pendingEmail);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secRecordState]);
+  }, [secRecordState, secRecord]);
 
   useEffect(() => {
     let alive = true;
@@ -303,7 +305,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // credential dispatch FAILED, the DB still holds the previous recovery
   // record — the old code still verifies, so surface the form again and let a
   // re-issue rebuild the card AND retry the sync in one consistent step.
-  const reissueFormVisible = !vcCardPng || vcResetStatus === 'failed';
+  const reissueFormVisible =
+    !vcCardPng || vcResetStatus === 'failed' || vcResetStatus === 'unconfigured';
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -356,16 +359,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         return;
       }
       const hash = await hashPassword(secNewPassword);
-      // Same recovery record (the user still holds that code) — only the
-      // bcrypt credential rotates.
+      // Keep the same recovery CODE (the user still holds it) but rotate the
+      // SALT on every credential change — sha256(oldSalt+code) proofs die here.
+      // The ingest tool enforces this as replay protection.
+      const rotatedRecovery = await recoveryRecord(secRecoveryCode);
       const result = await dispatchPasswordReset(secRecord.id, {
         proof,
         credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash },
-        recovery: { algo: 'sha256', salt: secRecovery.salt, hash: secRecovery.hash },
+        recovery: rotatedRecovery,
       });
       if (result === 'dispatched') {
         setSecNoticeQueued(false);
-        setSecNotice('Password updated — sign in with your new password next time. Your recovery code is unchanged.');
+        setSecNotice('Password updated — sign in with your new password next time. Your recovery code is unchanged (its stored proof was re-keyed).');
         setSecCurrentPassword('');
         setSecRecoveryCode('');
         setSecNewPassword('');
@@ -416,6 +421,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setVcError('Enter your current recovery code — it proves you still hold the card.');
       return;
     }
+    setVcResetStatus(null);
+    setVcBackupStatus(null);
     setVcSubmitting(true);
     try {
       // The card + vault backup need the raw email — form-backed (prefilled

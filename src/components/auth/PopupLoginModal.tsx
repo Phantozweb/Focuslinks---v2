@@ -31,6 +31,8 @@ import {
   hashPassword,
   recoveryProof,
   parseRecoveryRecord,
+  generateRecoveryCode,
+  recoveryRecord,
   BCRYPT_COST,
 } from '../../lib/auth';
 import type { AuthSessionUser, RecoveryRecord } from '../../lib/auth';
@@ -125,6 +127,9 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetSubmitting, setResetSubmitting] = useState(false);
+  // The forgot-flow ROTATES the recovery code (the old card dies at first
+  // use) — the fresh code is shown exactly once, here.
+  const [resetNewCode, setResetNewCode] = useState<string | null>(null);
   const [resetError, setResetError] = useState('');
   const [resetNotice, setResetNotice] = useState('');
 
@@ -193,7 +198,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
   // Escape closes only while idle; the backdrop blocks the same way
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !submitting && !resetSubmitting && !manualSubmitting) onClose();
+      if (e.key === 'Escape' && isOpen && !submitting && !resetSubmitting && !manualSubmitting && !scanningCard) onClose();
     };
     if (isOpen) window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -273,7 +278,12 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
    * decoded code/email text does.
    */
   const handleVaultCardFile = (file: File | null) => {
-    if (!file || resetStep !== 'code' || resetSubmitting || manualVerifyOpen) return;
+    if (!file || resetStep !== 'code' || resetSubmitting || manualVerifyOpen || scanningCard) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setCardScanNotice('That image is too large — pick a PNG under 10 MB.');
+      setCardScanKind('error');
+      return;
+    }
     clearCardScanStatus();
     setResetError('');
     setScanningCard(true);
@@ -477,15 +487,19 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         return;
       }
       const hash = await hashPassword(newPassword);
-      // Same recovery record (the user still holds that code) — only the
-      // bcrypt credential rotates.
+      // ROTATE the recovery block: the used code must die at first use, or a
+      // captured card/proof replays forever. Mint a fresh code + record and
+      // hand the new code to the user exactly once.
+      const rotatedCode = generateRecoveryCode();
+      const rotatedRecovery = await recoveryRecord(rotatedCode);
       const result = await dispatchPasswordReset(resetUserId, {
         proof,
         credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash },
-        recovery: { algo: 'sha256', salt: resetRecovery.salt, hash: resetRecovery.hash },
+        recovery: { algo: 'sha256', salt: rotatedRecovery.salt, hash: rotatedRecovery.hash },
       });
       if (result === 'dispatched') {
         setResetNotice('Password updated — sign in with your new password.');
+        setResetNewCode(rotatedCode);
         setResetStep(null);
         setResetEmail('');
         setResetUserId('');
@@ -494,6 +508,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         setNewPassword('');
         setConfirmNewPassword('');
         setShowNewPassword(false);
+        setResetNewCode(null);
         clearCardScanStatus();
         clearManualVerifyState();
         setEmail(resetEmail.trim());
@@ -645,7 +660,19 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
               <span>{resetNotice}</span>
             </div>
           )}
-
+                  {resetNewCode && (
+                    <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-4 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-100" role="status">
+                      <p className="font-black">Your recovery code has been rotated — the old card is now dead.</p>
+                      <p className="mt-1.5">
+                        New code (shown once):{' '}
+                        <span className="font-mono font-black tracking-wider select-all">{resetNewCode}</span>
+                      </p>
+                      <p className="mt-1.5 text-[11px] opacity-80">
+                        Write it down or screenshot it now. Sign in, then open Settings → Password &amp; Recovery to
+                        download a fresh branded Vault Card with this code.
+                      </p>
+                    </div>
+                  )}
           {resetStep === null ? (
             <>
               {/* Email */}
@@ -1045,7 +1072,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
                 <input
                   id="fl-vault-card-file"
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => {
                     const file = e.target.files && e.target.files.length > 0 ? e.target.files[0] : null;
                     // Clear the value so picking the same file again still fires onChange.

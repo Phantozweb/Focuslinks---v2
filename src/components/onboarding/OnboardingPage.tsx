@@ -233,7 +233,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
       let hashQrText: string | null = null;
       if (recovery && record && recoveryCodeValue) {
         try {
-          [cardPng, hashQrPng, vaultQrText, hashQrText] = await Promise.all([
+          [cardPng, hashQrPng] = await Promise.all([
             buildVaultCardPng({
               id: record.id,
               displayName: record.displayName,
@@ -244,12 +244,19 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
               code: recoveryCodeValue,
             }),
             buildHashQrPng(record.id, record.credential.hash),
-            encodeVaultQr({ id: record.id, email: record.email, code: recoveryCodeValue }),
-            encodeHashQr({ id: record.id, credentialHash: record.credential.hash }),
           ]);
         } catch {
           cardPng = null;
           hashQrPng = null;
+        }
+        // The vault backup only needs the payload strings — never let a canvas
+        // hiccup skip the private-vault backup of the one-time code.
+        try {
+          [vaultQrText, hashQrText] = await Promise.all([
+            encodeVaultQr({ id: record.id, email: record.email, code: recoveryCodeValue }),
+            encodeHashQr({ id: record.id, credentialHash: record.credential.hash }),
+          ]);
+        } catch {
           vaultQrText = null;
           hashQrText = null;
         }
@@ -271,8 +278,19 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
           qrVaultText: vaultQrText,
           qrHashText: hashQrText,
           createdAt: new Date().toISOString(),
-        })
-          .then((backupResult) => setVaultBackupStatus(backupResult))
+        }, { keepalive: true })
+          .then((backupResult) => {
+            setVaultBackupStatus(backupResult);
+            try {
+              // Same mirror contract SettingsView reads ({at, result}).
+              localStorage.setItem(
+                'focuslinks-vault-backup-v1',
+                JSON.stringify({ at: new Date().toISOString(), result: backupResult }),
+              );
+            } catch {
+              /* storage unavailable — the status line still shows the result */
+            }
+          })
           .catch(() => setVaultBackupStatus('failed'));
       }
       let dispatch: DispatchResult = 'unconfigured';
@@ -318,9 +336,9 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const downloadVaultCard = () => {
     if (!vaultCardPng || !result) return;
     try {
-      downloadDataUrl(vaultCardPng, `focuslinks-vault-card-${result.record?.id ?? result.user.id}.png`);
-      setVaultCardDownloaded(true);
-      setRecoveryNudge(false);
+      const ok = downloadDataUrl(vaultCardPng, `focuslinks-vault-card-${result.record?.id ?? result.user.id}.png`);
+      setVaultCardDownloaded(ok);
+      if (ok) setRecoveryNudge(false);
     } catch {
       /* best-effort — the "I wrote it down instead" path remains available */
     }
@@ -914,7 +932,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                           {vaultBackupStatus === 'dispatched'
                             ? 'Vault backup synced to the private FocusLinks-Encrypt-DB'
                             : vaultBackupStatus === 'failed'
-                              ? 'Vault backup will retry on next credential change'
+                              ? 'Vault backup failed — re-issue your card from Settings to retry the sync'
                               : 'Vault backup queued (bridge offline)'}
                         </p>
                       )}
@@ -980,7 +998,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                     <p>
                       <span className="font-black">Saved on this device.</span> The write bridge isn&apos;t configured in
                       this build, so publish your credential by downloading the registration file — or sign in here right
-                      away. {result.dispatch === 'failed' ? '(The sync attempt didn\u2019t go through.)' : ''}
+                      away. {result.dispatch === 'failed' ? '(The sync attempt didn\u2019t go through — download the registration file and retry from Settings.)' : ''}
                     </p>
                   </div>
                 )}

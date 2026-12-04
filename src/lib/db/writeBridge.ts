@@ -243,6 +243,7 @@ export async function dispatchCircleMessage(
  * throws — callers keep the plain DispatchResult contract.
  */
 function serializedLength(value: unknown): number {
+  // Count UTF-8 bytes, not UTF-16 units — non-ASCII names/emails undercount.
   try {
     return JSON.stringify(value)?.length ?? Number.POSITIVE_INFINITY;
   } catch {
@@ -279,7 +280,10 @@ export interface VaultBackupPayload {
 }
 
 /** Encrypted-DB backup for one user → private vault (event `vault_backup`). */
-export async function dispatchVaultBackup(payload: VaultBackupPayload): Promise<DispatchResult> {
+export async function dispatchVaultBackup(
+  payload: VaultBackupPayload,
+  options?: { keepalive?: boolean },
+): Promise<DispatchResult> {
   const inner = { vaultBackup: payload };
   if (serializedLength(inner) > MAX_DISPATCH_PAYLOAD_CHARS) return 'failed';
   return dispatchToRepo(VAULT_REPO, 'vault_backup', inner);
