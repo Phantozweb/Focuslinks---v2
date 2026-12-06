@@ -580,7 +580,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               <BookOpen className="h-4 w-4 text-amber-500" />
               <span>COPE / CPD Continuing Education Tracker</span>
             </h2>
-            <button className="text-xs font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1 hover:underline cursor-pointer">
+            <button className="text-xs font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1 hover:underline cursor-pointer" onClick={() => window.print()}>
               <Download className="h-3 w-3" /> Export PDF
             </button>
           </div>

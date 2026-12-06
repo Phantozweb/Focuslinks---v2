@@ -45,12 +45,22 @@ export const EventsCalendarModal: React.FC<EventsCalendarModalProps> = ({
 
   // Helper to trigger calendar .ics file download
   const handleDownloadIcs = (event: ClinicalEvent) => {
+    // RFC 5545 requires UID + DTSTART/DTEND. The human date strings are
+    // parsed defensively — when they don't resolve, DTSTART is omitted rather
+    // than emitted as garbage (calendar apps then let the user pick a time).
+    const parsed = Date.parse(`${event.date} ${event.time.split('-')[0]?.trim() ?? ''}`);
+    const dtStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const dtStart = Number.isFinite(parsed)
+      ? `DTSTART:${new Date(parsed).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}\n`
+      : '';
     const icsData = `BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//FocusLinks//Clinical Calendar//EN
 CALSCALE:GREGORIAN
 BEGIN:VEVENT
-SUMMARY:${event.title}
+UID:${event.id}@focuslinks
+DTSTAMP:${dtStamp}
+${dtStart}SUMMARY:${event.title}
 DESCRIPTION:${event.description.replace(/\n/g, ' ')}\\n\\nSpeaker: ${event.speaker.name} (${event.speaker.credentials})\\nAccreditation: ${event.ceCredits || 'COPE/CPD'}
 STATUS:CONFIRMED
 LOCATION:${event.locationType}

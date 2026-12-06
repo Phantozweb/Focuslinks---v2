@@ -89,7 +89,8 @@ const sanitizeYearsUsing = (n: number): number =>
  * back into string[]. Untouched pass-through fields (recommendations,
  * featuredPostsIds, counters, endorsement peer data, ...) ride along via ...f.
  */
-const buildCleanProfile = (f: DoctorProfile, techDrafts: Record<string, string>): DoctorProfile => ({
+/** Builds the trimmed, URL-normalized full profile from a draft. Exported for the immersive editor. */
+export const buildCleanProfile = (f: DoctorProfile, techDrafts: Record<string, string>): DoctorProfile => ({
   ...f,
   name: f.name.trim(),
   credentials: f.credentials.trim(),

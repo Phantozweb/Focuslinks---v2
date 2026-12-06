@@ -9,7 +9,7 @@ import { CirclesView } from './components/CirclesView';
 import { DoctorsDirectoryView } from './components/DoctorsDirectoryView';
 import { StoryModal } from './components/StoryModal';
 import { UIPost } from './components/UIPost';
-import { EditProfileModal } from './components/EditProfileModal';
+import { EditProfileImmersive } from './components/profile/EditProfileImmersive';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { LandingPage } from './components/landing';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -34,10 +34,14 @@ import {
   dispatchCircleCreate,
   dispatchThreadPost,
   dispatchCircleMessage,
+  dispatchPostComment,
+  dispatchPostEngagement,
+  dispatchConsultQuestion,
+  dispatchConsultAnswer,
   type DispatchResult,
   type PostDispatch,
 } from './lib/db/writeBridge';
-import { startAnalyticsFlushLoop, trackProfileView } from './lib/analytics/service';
+import { startAnalyticsFlushLoop, trackProfileView, trackEngagement } from './lib/analytics/service';
 import { Eye, RefreshCw, AlertTriangle } from 'lucide-react';
 import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, CircleThread, CircleChatMessage, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
 
@@ -66,6 +70,8 @@ interface DbPostRow {
   createdAt: string;
   likes?: number;
   isLiked?: boolean;
+  reposts?: number;
+  comments?: { id: string; authorId: string | null; content: string; createdAt: string; likes?: number }[];
 }
 interface DbPostsFile {
   posts: DbPostRow[];
@@ -105,7 +111,12 @@ function relativeTime(iso: string): string {
 }
 
 /** DB row → ClinicalPost: maps kind/cardCategory, poll votes, article payload and timestamps. */
-function dbRowToPost(row: DbPostRow, author: DoctorProfile, bookmarkedIds: string[]): ClinicalPost {
+function dbRowToPost(
+  row: DbPostRow,
+  author: DoctorProfile,
+  bookmarkedIds: string[],
+  resolveMember: (id: string | null) => DoctorProfile | undefined,
+): ClinicalPost {
   const category = (row.cardCategory as ClinicalPost['cardCategory'])
     ?? (row.kind === 'media' ? 'media' : row.kind === 'case' ? 'oct' : row.kind === 'poll' ? 'poll' : row.kind === 'article' ? 'article' : 'pearl');
   let poll: ClinicalPost['poll'];
@@ -145,11 +156,23 @@ function dbRowToPost(row: DbPostRow, author: DoctorProfile, bookmarkedIds: strin
     aspectRatio: 'wide',
     likes: row.likes ?? 0,
     isLiked: row.isLiked ?? false,
-    reposts: 0,
+    reposts: row.reposts ?? 0,
     isReposted: false,
     bookmarked: bookmarkedIds.includes(row.id),
-    comments: [],
-    repliesThreadCount: 0,
+    comments: (row.comments ?? []).map((c) => {
+      const commenter = resolveMember(c.authorId);
+      return {
+        id: c.id,
+        authorId: c.authorId ?? '',
+        authorName: commenter?.name ?? 'Verified member',
+        authorCredentials: commenter?.credentials ?? '',
+        authorAvatar: commenter?.avatar ?? '',
+        createdAt: relativeTime(c.createdAt),
+        content: c.content,
+        likes: c.likes ?? 0,
+      };
+    }),
+    repliesThreadCount: row.comments?.length ?? 0,
   };
 }
 
@@ -322,16 +345,21 @@ export default function App() {
         const pendingRows = readPendingPosts().filter((p) => !dbIds.has(p.id));
         setPosts([
           ...pendingRows.map((p) => ({
-            ...dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds),
+            ...dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds, (id) => (id ? memberById.get(id) : undefined)),
             pendingSync: true,
           })),
           ...postsFile.posts.map((p) =>
-            dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds),
+            dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds, (id) => (id ? memberById.get(id) : undefined)),
           ),
         ]);
         setStories(storiesFile.stories.map((s) => withAuthor(s)));
         setGroups(circlesFile.circles);
-        setNotifications(notificationsFile.notifications);
+        setNotifications(
+          notificationsFile.notifications.map((n) => ({
+            ...n,
+            timeAgo: n.timeAgo || relativeTime((n as { createdAt?: string }).createdAt ?? ''),
+          })),
+        );
         setTopics(topicsFile.topics);
         // Asked consults from this device stand in front of the DB list —
         // network delivery for consults isn't wired yet, so the outbox is
@@ -530,8 +558,10 @@ export default function App() {
     }
   };
 
-  // Like a post
+  // Like a post — optimistic toggle, then the aggregate delta dispatches to
+  // the DB (server clamps ≥0) and the author's engagement metric ticks.
   const handleLikePost = (postId: string) => {
+    const target = posts.find((p) => p.id === postId);
     setPosts((prev) =>
       prev.map((p) => {
         if (p.id === postId) {
@@ -545,10 +575,17 @@ export default function App() {
         return p;
       })
     );
+    if (target) {
+      void dispatchPostEngagement(postId, currentUser.id, target.isLiked ? 'unlike' : 'like');
+      if (!target.isLiked) trackEngagement(target.author.id);
+    }
   };
 
-  // Repost a post
+  // Repost a post — optimistic + aggregate dispatch
   const handleRepostPost = (postId: string) => {
+    const target = posts.find((p) => p.id === postId);
+    void dispatchPostEngagement(postId, currentUser.id, target?.isReposted ? 'unrepost' : 'repost');
+    if (target && !target.isReposted) trackEngagement(target.author.id);
     setPosts((prev) =>
       prev.map((p) => {
         if (p.id === postId) {
@@ -667,6 +704,12 @@ export default function App() {
         return p;
       })
     );
+    void dispatchPostComment(postId, currentUser.id, {
+      id: newComment.id,
+      content: commentText,
+      createdAt: new Date().toISOString(),
+    });
+    trackEngagement(currentUser.id);
   };
 
   // Publish New Post / Case / Poll / Article / Pearl. Returns the dispatch
@@ -1082,8 +1125,8 @@ export default function App() {
       prev.map((t) => (t.id === newQuestionData.topicId ? { ...t, questionsCount: t.questionsCount + 1 } : t))
     );
 
-    // Consult delivery to the network isn't wired yet — the device outbox is
-    // the question's only ride home after a reload.
+    // Persist to the device outbox first (covers the unconfigured bridge and
+    // the CI commit latency), then dispatch for network delivery.
     try {
       const outbox = readPendingQuestions().filter((q) => q.id !== newQuestion.id);
       outbox.unshift(newQuestion);
@@ -1091,6 +1134,15 @@ export default function App() {
     } catch {
       /* storage unavailable — the session question still stands */
     }
+    void dispatchConsultQuestion(currentUser.id, {
+      id: newQuestion.id,
+      topicId: String(newQuestionData.topicId ?? ''),
+      topicName: String(newQuestionData.topicName ?? ''),
+      title: String(newQuestionData.title ?? ''),
+      content: String(newQuestionData.content ?? ''),
+      tags: Array.isArray(newQuestionData.tags) ? newQuestionData.tags.map(String).slice(0, 8) : [],
+      createdAt: new Date().toISOString(),
+    });
   };
 
   const handleAddAnswer = (questionId: string, answerText: string, pearls?: string[]) => {
@@ -1120,6 +1172,13 @@ export default function App() {
         return q;
       })
     );
+    void dispatchConsultAnswer(questionId, currentUser.id, {
+      id: newAnswer.id,
+      content: answerText,
+      pearls,
+      createdAt: new Date().toISOString(),
+    });
+    trackEngagement(currentUser.id);
   };
 
   const handleAddCommentToAnswer = (questionId: string, answerId: string, commentText: string) => {
@@ -1541,7 +1600,7 @@ export default function App() {
         initialMode={createPostMode}
       />
 
-      <EditProfileModal
+      <EditProfileImmersive
         isOpen={isEditProfileOpen}
         onClose={() => setIsEditProfileOpen(false)}
         profile={currentUser}

@@ -74,7 +74,11 @@ export type DbEventType =
   | 'circle_leave'
   | 'circle_create'
   | 'thread_post'
-  | 'circle_message';
+  | 'circle_message'
+  | 'post_comment'
+  | 'post_engagement'
+  | 'consult_question'
+  | 'consult_answer';
 
 /** Trigger a repository_dispatch on one repo. Never throws — callers get a result. */
 async function dispatchToRepo(
@@ -195,6 +199,42 @@ export async function dispatchPostCreate(post: PostDispatch): Promise<DispatchRe
 
 export async function dispatchPostDelete(postId: string, authorId: string): Promise<DispatchResult> {
   return dispatch('post_delete', { postDelete: { postId, authorId } });
+}
+
+/** Append a comment row to a post (ingest re-validates; notify fires server-side). */
+export async function dispatchPostComment(
+  postId: string,
+  authorId: string,
+  comment: { id: string; content: string; createdAt: string },
+): Promise<DispatchResult> {
+  return dispatch('post_comment', { postComment: { postId, authorId, comment } });
+}
+
+/** Aggregate like/repost delta on a post (author-gated server-side, clamped ≥0). */
+export type PostEngagementAction = 'like' | 'unlike' | 'repost' | 'unrepost';
+export async function dispatchPostEngagement(
+  postId: string,
+  authorId: string,
+  action: PostEngagementAction,
+): Promise<DispatchResult> {
+  return dispatch('post_engagement', { postEngagement: { postId, authorId, action } });
+}
+
+/** Deliver a consult question to its hub's network feed. */
+export async function dispatchConsultQuestion(
+  authorId: string,
+  question: { id: string; topicId: string; topicName: string; title: string; content: string; tags: string[]; createdAt: string },
+): Promise<DispatchResult> {
+  return dispatch('consult_question', { consultQuestion: { authorId, question } });
+}
+
+/** Answer a consult question (peer response, delivered network-wide). */
+export async function dispatchConsultAnswer(
+  questionId: string,
+  authorId: string,
+  answer: { id: string; content: string; pearls?: string[]; createdAt: string },
+): Promise<DispatchResult> {
+  return dispatch('consult_answer', { consultAnswer: { questionId, authorId, answer } });
 }
 
 /** One-way credential rotation: proof = sha256(salt + recoveryCode) matching the stored recovery record. */

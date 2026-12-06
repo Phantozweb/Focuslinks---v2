@@ -432,12 +432,12 @@ const SYNC_STATUS_COPY: Record<
     tone: 'text-emerald-600 dark:text-emerald-400',
   },
   queued: {
-    label: 'Saved on this device — network syncing isn’t available yet',
+    label: 'Saved offline — publishes automatically',
     Icon: Clock,
     tone: 'text-amber-600 dark:text-amber-400',
   },
   failed: {
-    label: 'Couldn’t publish — check the connection, or trim large images, then retry',
+    label: 'Couldn’t publish — draft kept, retry',
     Icon: AlertTriangle,
     tone: 'text-rose-600 dark:text-rose-400',
   },
@@ -1572,12 +1572,20 @@ export const UIPost: React.FC<UIPostProps> = ({
             {/* 2. FORMAT SELECTOR — accessible radiogroup                        */}
             {/* ================================================================ */}
             <div className="px-3 sm:px-6 pt-3 pb-2 border-b border-neutral-200/70 dark:border-white/10 bg-neutral-50/60 dark:bg-white/[0.02] shrink-0">
+              {/* Guided flow: three steps, always visible so the composer never feels like a shape-shifting form */}
+              <div className="flex items-center gap-2 pb-2.5 text-[10px] font-bold uppercase tracking-wider" aria-hidden="true">
+                <span className="text-blue-600 dark:text-blue-400">1 · Format</span>
+                <span className="text-neutral-300 dark:text-neutral-700">→</span>
+                <span className={activeType ? 'text-blue-600 dark:text-blue-400' : 'text-neutral-400'}>2 · Details</span>
+                <span className="text-neutral-300 dark:text-neutral-700">→</span>
+                <span className={isFormValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-400'}>3 · Review & publish</span>
+              </div>
               <div
                 role="radiogroup"
                 aria-label="Post format"
                 aria-describedby="uipost-format-hint"
                 onKeyDown={handleTypeKeyDown}
-                className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+                className="grid grid-cols-5 gap-1.5 sm:gap-2"
               >
                 {/* screen-reader-only instruction */}
                 <p id="uipost-format-hint" className="sr-only">
@@ -1875,7 +1883,6 @@ export const UIPost: React.FC<UIPostProps> = ({
                           value={caseComplaint}
                           onChange={(e) => setCaseComplaint(e.target.value)}
                           onBlur={() => markTouched('case-complaint')}
-                          onKeyDown={submitOnEnter}
                           maxLength={140}
                           aria-invalid={showErrorFor('case-complaint')}
                           aria-describedby={showErrorFor('case-complaint') ? 'err-case-complaint' : undefined}
@@ -1920,7 +1927,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                       </div>
 
                       {/* Structured clinical metadata grid */}
-                      <fieldset className="p-3.5 rounded-2xl bg-neutral-50/70 dark:bg-[#18181b]/70 border border-neutral-200 dark:border-neutral-800">
+                      <details className="mt-1 open:bg-neutral-50/40 open:rounded-2xl"><summary className="cursor-pointer select-none list-none px-3 py-2 rounded-xl text-[11px] font-bold text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">▸ Measurements & classification — optional, adds structure for peers</summary><fieldset className="p-3.5 rounded-2xl bg-neutral-50/70 dark:bg-[#18181b]/70 border border-neutral-200 dark:border-neutral-800">
                         <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                           Clinical metadata
                         </legend>
@@ -2001,7 +2008,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                             />
                           </div>
                         </div>
-                      </fieldset>
+                      </fieldset></details>
 
                       {/* Case images (optional) */}
                       {attachedImages.length < MAX_CASE_IMAGES && (
@@ -2094,7 +2101,6 @@ export const UIPost: React.FC<UIPostProps> = ({
                           value={pollQuestion}
                           onChange={(e) => setPollQuestion(e.target.value)}
                           onBlur={() => markTouched('poll-question')}
-                          onKeyDown={submitOnEnter}
                           maxLength={200}
                           aria-invalid={showErrorFor('poll-question')}
                           aria-describedby={showErrorFor('poll-question') ? 'err-poll-question' : undefined}
@@ -2251,7 +2257,6 @@ export const UIPost: React.FC<UIPostProps> = ({
                           value={articleTitle}
                           onChange={(e) => setArticleTitle(e.target.value)}
                           onBlur={() => markTouched('article-title')}
-                          onKeyDown={submitOnEnter}
                           maxLength={160}
                           aria-invalid={showErrorFor('article-title')}
                           aria-describedby={showErrorFor('article-title') ? 'err-article-title' : 'article-title-hint'}
@@ -2259,7 +2264,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                           className="w-full px-1 py-2 text-lg sm:text-2xl font-black tracking-tight text-neutral-900 dark:text-white placeholder:text-neutral-300 dark:placeholder:text-neutral-600 bg-transparent border-b border-neutral-200 dark:border-neutral-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:border-blue-500 transition-colors"
                         />
                         <p id="article-title-hint" className="mt-1 text-[11px] text-neutral-400 dark:text-neutral-500">
-                          Press Enter to publish when the rest of the article is ready.
+                          The headline is the first thing peers see — keep it specific and searchable.
                         </p>
                         <FieldError id="err-article-title" message={showErrorFor('article-title') ? fieldErrors['article-title'] : undefined} />
                       </div>
@@ -2641,10 +2646,20 @@ export const UIPost: React.FC<UIPostProps> = ({
 
               <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0">
                 {submitAttempted && errorCount > 0 && (
-                  <span className="hidden sm:flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const first = document.querySelector('#uipost-composer [aria-invalid="true"]') as HTMLElement | null;
+                      if (first) {
+                        first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        first.focus({ preventScroll: true });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 underline underline-offset-2 cursor-pointer"
+                  >
                     <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                    {errorCount} field{errorCount === 1 ? '' : 's'} need attention
-                  </span>
+                    {errorCount} field{errorCount === 1 ? '' : 's'} need attention — jump
+                  </button>
                 )}
 
                 {/* App-owned DB sync status chip ('idle' renders nothing) */}
@@ -2665,6 +2680,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                   type="button"
                   disabled={!isFormValid || isSubmitting}
                   onClick={handleSubmit}
+                  title={!isFormValid && !isSubmitting ? 'Complete the required fields — the rose chip shows exactly what needs attention' : undefined}
                   aria-label={
                     isSubmitting
                       ? 'Publishing, please wait'
