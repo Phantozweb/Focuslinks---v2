@@ -34,6 +34,7 @@ import {
   generateRecoveryCode,
   recoveryRecord,
   BCRYPT_COST,
+  ensureDeviceKey,
 } from '../../lib/auth';
 import type { AuthSessionUser, RecoveryRecord } from '../../lib/auth';
 import { getManifest, getUserBySha, clearDbCache, invalidateCollections, type UserRecord } from '../../lib/db/client';
@@ -487,6 +488,9 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         return;
       }
       const hash = await hashPassword(newPassword);
+      // The device that just proved account ownership gets its write key
+      // enrolled in the same commit — no separate activation step needed.
+      const writePubKey = await ensureDeviceKey();
       // ROTATE the recovery block: the used code must die at first use, or a
       // captured card/proof replays forever. Mint a fresh code + record and
       // hand the new code to the user exactly once.
@@ -496,6 +500,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         proof,
         credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash },
         recovery: { algo: 'sha256', salt: rotatedRecovery.salt, hash: rotatedRecovery.hash },
+        writePubKey,
       }, { email: resetEmail.trim(), recoveryCode: rotatedCode });
       if (result === 'dispatched') {
         setResetNotice('Password updated — sign in with your new password.');

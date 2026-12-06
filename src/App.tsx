@@ -16,6 +16,9 @@ import { SettingsView } from './components/SettingsView';
 import { MobileNavDrawer } from './components/layout/MobileNavDrawer';
 import { OnboardingPage } from './components/onboarding/OnboardingPage';
 import { PopupLoginModal } from './components/auth/PopupLoginModal';
+import { DeviceActivationModal } from './components/auth/DeviceActivationModal';
+import { fetchRecordWritePubKey, needsActivation } from './lib/auth/writeKey';
+import { uploadDataUrl } from './lib/db/mediaUpload';
 import { ConsultsView } from './components/consults';
 import { CommunityView } from './components/community';
 import { useAuth } from './lib/auth';
@@ -524,9 +527,28 @@ export default function App() {
     }
   };
 
+  // Device activation gate: identity-bearing writes are signature-protected
+  // server-side, so a device without the account's write key must activate
+  // (one recovery-code paste) before its first signed write. Never blocks on
+  // a failed pre-check — the ingest tool is the real enforcer.
+  const [activation, setActivation] = useState<{ userId: string; resolve: (ok: boolean) => void } | null>(null);
+  const ensureDeviceActivated = React.useCallback(async (userId: string): Promise<boolean> => {
+    try {
+      const recordKey = await fetchRecordWritePubKey(userId);
+      if (!needsActivation(recordKey)) return true;
+    } catch {
+      return true; // check unreachable → let the dispatch attempt (tool enforces)
+    }
+    return new Promise<boolean>((resolve) => setActivation({ userId, resolve }));
+  }, []);
+
   // Save edited profile — optimistic local update, then a fire-and-forget
   // write-bridge dispatch (the ingest workflow commits the DB record).
-  const handleSaveProfile = (updatedProfile: DoctorProfile) => {
+  const handleSaveProfile = async (updatedProfile: DoctorProfile) => {
+    if (!(await ensureDeviceActivated(updatedProfile.id))) {
+      console.warn('Profile save cancelled — device activation dismissed');
+      return;
+    }
     setCurrentUser(updatedProfile);
     if (viewingDoctor.id === updatedProfile.id) {
       setViewingDoctor(updatedProfile);
@@ -713,9 +735,13 @@ export default function App() {
 
   // Publish New Post / Case / Poll / Article / Pearl. Returns the dispatch
   // result so the composer can decide its own fate (failed keeps the draft).
-  const handleCreatePost = (postData: Partial<ClinicalPost>): Promise<DispatchResult> => {
+  const handleCreatePost = async (postData: Partial<ClinicalPost>): Promise<DispatchResult> => {
     // Client-side id (post-<12 hex>, accepted by the ingest gate) keeps the
     // optimistic row and the DB row identical so deletes target the right id.
+    if (!(await ensureDeviceActivated(currentUser.id))) {
+      console.warn('Post cancelled — device activation dismissed');
+      return 'failed';
+    }
     const newPostId = `post-${clientIdHex()}`;
     const newPost: ClinicalPost = {
       id: newPostId,
@@ -741,6 +767,24 @@ export default function App() {
     };
 
     setPosts((prev) => [newPost, ...prev]);
+    // Image DB: local data: URLs (file uploads) go through the chunked
+    // media_upload pipeline FIRST, and the dispatch carries their committed
+    // raw.githubusercontent URLs. Upload failures degrade gracefully — the
+    // post ships without those images (still visible locally).
+    setPostSyncState('syncing');
+    let committedImages: string[] = [];
+    try {
+      const dataUrls = (newPost.images ?? []).filter((u) => /^data:image\//i.test(u)).slice(0, 4);
+      if (dataUrls.length > 0) {
+        const urls: string[] = [];
+        for (const du of dataUrls) {
+          urls.push(await uploadDataUrl(du, 'post', currentUser.id));
+        }
+        committedImages = urls;
+      }
+    } catch (err) {
+      console.warn('Image upload failed — posting without the uploaded copies', err);
+    }
     // Write-bridge dispatch — the ingest workflow commits. The ingest tool only
     // accepts ≤4 https image URLs and ≤8 tags of ≤30 chars, so local-only
     // data: URLs and oversized tags are stripped from the payload.
@@ -755,7 +799,10 @@ export default function App() {
       pearlHeadline: newPost.pearlHeadline ?? null,
       title: newPost.articleMetadata?.title ?? newPost.poll?.question ?? null,
       content: newPost.content,
-      images: (newPost.images ?? []).filter((u) => /^https:\/\//i.test(u)).slice(0, 4),
+      images: [
+        ...(newPost.images ?? []).filter((u) => /^https:\/\//i.test(u)),
+        ...committedImages,
+      ].slice(0, 4),
       tags: (newPost.tags ?? []).filter((t) => t.length <= 30).slice(0, 8),
       clinicalData: newPost.clinicalMetadata ?? null,
       cardCategory: newPost.cardCategory ?? null,
@@ -1610,6 +1657,12 @@ export default function App() {
           setIsPopupLoginOpen(false);
           handleGetFreeId();
         }}
+      />
+      <DeviceActivationModal
+        isOpen={activation !== null}
+        userId={activation?.userId ?? ''}
+        onClose={() => { activation?.resolve(false); setActivation(null); }}
+        onActivated={() => { activation?.resolve(true); setActivation(null); }}
       />
       <MobileNavDrawer
         isOpen={isMobileMenuOpen}

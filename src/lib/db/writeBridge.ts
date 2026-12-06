@@ -21,6 +21,7 @@
 
 import type { UserCredential } from './client';
 import { sha256Hex } from '../auth/keys';
+import { signEvent, type WritePubKeyJwk } from '../auth/writeKey';
 
 const DB_REPO: string = import.meta.env.VITE_DB_REPO ?? 'Phantozweb/FocusLinks-DBv2';
 const WRITE_TOKEN: string | undefined = import.meta.env.VITE_DB_WRITE_TOKEN;
@@ -48,6 +49,8 @@ export interface RegistrationDispatch {
   credential: UserCredential;
   /** One-way recovery-code record (salted sha256 of the code) — optional. */
   recovery?: { algo: 'sha256'; salt: string; hash: string };
+  /** PUBLIC half of the signup device's ECDSA write key — enables trusted writes. */
+  writePubKey?: WritePubKeyJwk;
   createdAt: string;
 }
 
@@ -79,7 +82,9 @@ export type DbEventType =
   | 'post_comment'
   | 'post_engagement'
   | 'consult_question'
-  | 'consult_answer';
+  | 'consult_answer'
+  | 'writekey_enroll'
+  | 'media_upload';
 
 /** Trigger a repository_dispatch on one repo. Never throws — callers get a result. */
 async function dispatchToRepo(
@@ -89,6 +94,9 @@ async function dispatchToRepo(
   /** keepalive lets pagehide-triggered flushes survive tab unload. */
   options: { keepalive?: boolean } = {},
 ): Promise<DispatchResult> {
+  // NOTE: `payload` must be a COMPLETE envelope ({ v: 1, source: 'focuslinks-web',
+  // …event…, sig? }) — dispatch() builds and signs it. The vault helpers below
+  // construct their own envelopes directly.
   const token = writeToken();
   if (!token) return 'unconfigured';
   const controller = new AbortController();
@@ -104,7 +112,7 @@ async function dispatchToRepo(
       },
       body: JSON.stringify({
         event_type: eventType,
-        client_payload: { v: 1, source: 'focuslinks-web', ...payload },
+        client_payload: payload,
       }),
       signal: controller.signal,
       keepalive: options.keepalive === true,
@@ -123,9 +131,16 @@ async function dispatchToRepo(
 async function dispatch(
   eventType: DbEventType,
   payload: Record<string, unknown>,
-  options: { keepalive?: boolean } = {},
+  options: { keepalive?: boolean; signAs?: string } = {},
 ): Promise<DispatchResult> {
-  return dispatchToRepo(DB_REPO, eventType, payload, options);
+  let envelope: Record<string, unknown> = { v: 1, source: 'focuslinks-web', ...payload };
+  if (options.signAs) {
+    // Identity-bearing writes carry the device write-signature when the
+    // account is signature-protected; the ingest tool verifies it (and
+    // ignores absence for legacy accounts).
+    envelope = await signEvent(envelope, options.signAs);
+  }
+  return dispatchToRepo(DB_REPO, eventType, envelope, options);
 }
 
 /** Trigger the DB ingest workflow. Never throws — callers get a result. */
@@ -144,7 +159,7 @@ export async function dispatchProfileUpdate(
   id: string,
   patch: Record<string, unknown>,
 ): Promise<DispatchResult> {
-  return dispatch('profile_update', { profileUpdate: { id, patch } });
+  return dispatch('profile_update', { profileUpdate: { id, patch } }, { signAs: id });
 }
 
 /* ------------------------------ analytics --------------------------------- */
@@ -195,11 +210,11 @@ export interface PostDispatch {
 }
 
 export async function dispatchPostCreate(post: PostDispatch): Promise<DispatchResult> {
-  return dispatch('post_create', { post });
+  return dispatch('post_create', { post }, { signAs: post.authorId });
 }
 
 export async function dispatchPostDelete(postId: string, authorId: string): Promise<DispatchResult> {
-  return dispatch('post_delete', { postDelete: { postId, authorId } });
+  return dispatch('post_delete', { postDelete: { postId, authorId } }, { signAs: authorId });
 }
 
 /** Append a comment row to a post (ingest re-validates; notify fires server-side). */
@@ -208,7 +223,7 @@ export async function dispatchPostComment(
   authorId: string,
   comment: { id: string; content: string; createdAt: string },
 ): Promise<DispatchResult> {
-  return dispatch('post_comment', { postComment: { postId, authorId, comment } });
+  return dispatch('post_comment', { postComment: { postId, authorId, comment } }, { signAs: authorId });
 }
 
 /** Aggregate like/repost delta on a post (author-gated server-side, clamped ≥0). */
@@ -218,7 +233,7 @@ export async function dispatchPostEngagement(
   authorId: string,
   action: PostEngagementAction,
 ): Promise<DispatchResult> {
-  return dispatch('post_engagement', { postEngagement: { postId, authorId, action } });
+  return dispatch('post_engagement', { postEngagement: { postId, authorId, action } }, { signAs: authorId });
 }
 
 /** Deliver a consult question to its hub's network feed. */
@@ -226,7 +241,7 @@ export async function dispatchConsultQuestion(
   authorId: string,
   question: { id: string; topicId: string; topicName: string; title: string; content: string; tags: string[]; createdAt: string },
 ): Promise<DispatchResult> {
-  return dispatch('consult_question', { consultQuestion: { authorId, question } });
+  return dispatch('consult_question', { consultQuestion: { authorId, question } }, { signAs: authorId });
 }
 
 /** Answer a consult question (peer response, delivered network-wide). */
@@ -235,7 +250,7 @@ export async function dispatchConsultAnswer(
   authorId: string,
   answer: { id: string; content: string; pearls?: string[]; createdAt: string },
 ): Promise<DispatchResult> {
-  return dispatch('consult_answer', { consultAnswer: { questionId, authorId, answer } });
+  return dispatch('consult_answer', { consultAnswer: { questionId, authorId, answer } }, { signAs: authorId });
 }
 
 /** One-way credential rotation: proof = sha256(salt + recoveryCode) matching the stored recovery record. */
@@ -243,6 +258,8 @@ export type PasswordResetPayload = {
   proof: string;
   credential: { algo: 'bcrypt'; cost: number; hash: string };
   recovery: { algo: 'sha256'; salt: string; hash: string };
+  /** The resetting device's public write half — auto-activates that device. */
+  writePubKey?: WritePubKeyJwk;
 };
 
 /**
@@ -282,6 +299,29 @@ export async function dispatchPasswordReset(
   return dispatch('password_reset', { passwordReset: { id, ...payload } });
 }
 
+/**
+ * Device activation / re-key: registers the acting device's PUBLIC write half
+ * behind a recovery-code proof (writekey_enroll event). The code is NOT
+ * consumed — activation is idempotent per key.
+ */
+export async function dispatchWriteKeyEnroll(
+  id: string,
+  payload: { proof: string; writePubKey: WritePubKeyJwk },
+): Promise<DispatchResult> {
+  return dispatch('writekey_enroll', { writeKeyEnroll: { id, ...payload } });
+}
+
+/** One chunk of a media_upload (see src/lib/db/mediaUpload.ts) — signed. */
+export interface MediaChunkPayload {
+  id: string;
+  kind: 'avatar' | 'post' | 'banner';
+  part: { uploadId: string; index: number; total: number; dataB64: string };
+  meta: { mime: 'image/jpeg' | 'image/png' | 'image/webp'; bytes: number; sha1: string };
+}
+export async function dispatchMediaChunk(payload: MediaChunkPayload, userId: string): Promise<DispatchResult> {
+  return dispatch('media_upload', { mediaUpload: payload }, { signAs: userId });
+}
+
 /* ------------------------------- circles ---------------------------------- */
 
 /**
@@ -292,18 +332,18 @@ export async function dispatchPasswordReset(
  * rows and the committed DB rows share one identity.
  */
 export async function dispatchCircleJoin(id: string, circleId: string): Promise<DispatchResult> {
-  return dispatch('circle_join', { circleJoin: { id, circleId } });
+  return dispatch('circle_join', { circleJoin: { id, circleId } }, { signAs: id });
 }
 
 export async function dispatchCircleLeave(id: string, circleId: string): Promise<DispatchResult> {
-  return dispatch('circle_leave', { circleLeave: { id, circleId } });
+  return dispatch('circle_leave', { circleLeave: { id, circleId } }, { signAs: id });
 }
 
 export async function dispatchCircleCreate(
   id: string,
   circle: { name: string; description: string; specialtyTag?: string },
 ): Promise<DispatchResult> {
-  return dispatch('circle_create', { circleCreate: { id, circle } });
+  return dispatch('circle_create', { circleCreate: { id, circle } }, { signAs: id });
 }
 
 export async function dispatchThreadPost(
@@ -311,7 +351,7 @@ export async function dispatchThreadPost(
   circleId: string,
   thread: { id: string; title: string; body: string; tags?: string[] },
 ): Promise<DispatchResult> {
-  return dispatch('thread_post', { threadPost: { id, circleId, thread } });
+  return dispatch('thread_post', { threadPost: { id, circleId, thread } }, { signAs: id });
 }
 
 export async function dispatchCircleMessage(
@@ -319,7 +359,7 @@ export async function dispatchCircleMessage(
   threadId: string,
   message: { id: string; body: string },
 ): Promise<DispatchResult> {
-  return dispatch('circle_message', { circleMessage: { id, threadId, message } });
+  return dispatch('circle_message', { circleMessage: { id, threadId, message } }, { signAs: id });
 }
 
 /* --------------------------- private vault repo --------------------------- */

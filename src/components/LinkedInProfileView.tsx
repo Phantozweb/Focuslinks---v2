@@ -28,6 +28,7 @@ import { DoctorProfile, SpecialtyEndorsement, ClinicalPost } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
 import { ROLE_MAP, type EcosystemRole } from '../data/ecosystem';
 import { useUserAnalytics } from '../lib/analytics/useUserAnalytics';
+import { uploadImageFile } from '../lib/db/mediaUpload';
 import {
   useProfileDraft, EditDock, EInput, ETextarea,
   ExperienceEditor, EducationEditor, CertificationEditor, PublicationEditor,
@@ -143,6 +144,24 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   const [viewAsVisitor, setViewAsVisitor] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const pd = useProfileDraft(profile);
+  // Image DB upload — avatars are committed to the DB repo (content-addressed
+  // file + raw.githubusercontent URL), never as data: URLs in the DB JSON.
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState('');
+  const onAvatarFile = async (file: File | null) => {
+    if (!file || !pd.draft || avatarUploading) return;
+    setAvatarUploading(true);
+    setAvatarNotice('');
+    try {
+      const url = await uploadImageFile(file, 'avatar', profile.id);
+      pd.setField('avatar', url);
+      setAvatarNotice('Uploaded to the FocusLinks image DB — save to apply.');
+    } catch (err) {
+      setAvatarNotice(err instanceof Error ? err.message : 'Upload failed — try another image.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
   const canEdit = isCurrentUser && typeof onSaveProfile === 'function';
   const visitorPerspective = !isCurrentUser || viewAsVisitor;
   const startEdit = () => {
@@ -386,8 +405,21 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
           {pd.editing && pd.draft && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-500/80 mb-1">Avatar image link</label>
-                <EInput value={pd.draft.avatar} onChange={(e) => pd.setField('avatar', e.target.value)} placeholder="https:// portrait link" />
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-500/80 mb-1">Avatar image</label>
+                <div className="flex gap-1.5 items-stretch">
+                  <label className={`shrink-0 cursor-pointer rounded-lg px-3 text-xs font-bold flex items-center border transition ${avatarUploading ? 'bg-blue-50 text-blue-400 border-blue-200 dark:bg-blue-500/10 dark:border-blue-500/30' : 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:border-blue-500'}`}>
+                    {avatarUploading ? 'Uploading…' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={avatarUploading}
+                      onChange={(e) => { void onAvatarFile(e.target.files?.[0] ?? null); e.currentTarget.value = ''; }}
+                    />
+                  </label>
+                  <EInput value={pd.draft.avatar} onChange={(e) => pd.setField('avatar', e.target.value)} placeholder="…or paste an https link" />
+                </div>
+                {avatarNotice && <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{avatarNotice}</p>}
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-500/80 mb-1">Banner image link</label>

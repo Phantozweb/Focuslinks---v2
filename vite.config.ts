@@ -4,13 +4,10 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
-  // On GitHub Actions, derive the base path from the repo name so assets
-  // resolve correctly on project Pages URLs like
-  // https://<owner>.github.io/<repo>/
-  const base =
-    process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY
-      ? `/${process.env.GITHUB_REPOSITORY.split('/')[1]}/`
-      : '/';
+  // Relative asset base: index.html lives at the deploy root, so "./" works
+  // BOTH on the project Pages URL (…/Focuslinks---v2/) and on the custom
+  // domain root (focuslinks.in) without per-host builds.
+  const base = './';
 
   return {
     base,

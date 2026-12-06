@@ -10,6 +10,8 @@ export { loadSession, saveSession, clearSession, SESSION_TTL_MS } from './sessio
 export type { AuthSessionUser } from './session';
 export { getBackoffMs, recordFailure, resetFailures } from './throttle';
 export { passwordIssue, hashPassword, verifyPassword, BCRYPT_COST } from './passwords';
+export { ensureDeviceKey, needsActivation, fetchRecordWritePubKey, devicePubKey } from './writeKey';
+export type { WritePubKeyJwk } from './writeKey';
 export {
   generateRecoveryCode,
   recoveryRecord,

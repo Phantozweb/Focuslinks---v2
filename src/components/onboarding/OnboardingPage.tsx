@@ -40,7 +40,7 @@ import {
   dbWriteConfigured,
   dispatchVaultBackup,
 } from '../../lib/db/writeBridge';
-import { exportPendingRegistration } from '../../lib/auth';
+import { exportPendingRegistration, ensureDeviceKey } from '../../lib/auth';
 import type { DispatchResult } from '../../lib/db/writeBridge';
 
 export interface OnboardingPageProps {
@@ -299,6 +299,9 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
         // `recovery` is part of the DB ingest contract but RegistrationDispatch
         // (writeBridge.ts) doesn't declare the field yet — the payload object
         // carries it and is cast to the dispatch parameter type.
+        // The signup device registers its PUBLIC write half so every later
+        // profile/post write is signature-protected from day one.
+        const writePubKey = await ensureDeviceKey();
         const payload = {
           id: record.id,
           emailDomain: emailDomain(record.email) ?? '',
@@ -310,6 +313,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
           credential: record.credential,
           createdAt: record.createdAt,
           ...(recovery ? { recovery } : {}),
+          writePubKey,
         };
         dispatch = await dispatchRegistration(payload as Parameters<typeof dispatchRegistration>[0]);
       }
