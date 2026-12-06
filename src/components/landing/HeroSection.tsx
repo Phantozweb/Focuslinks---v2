@@ -246,7 +246,32 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
               RIGHT COLUMN: Polished Clinical App Interface
               ═══════════════════════════════════════════════ */}
           <div className="lg:col-span-6 relative">
-            
+
+            {/* Launch film — the custom animated hero (brag composition, muted loop). */}
+            {(() => {
+              const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+              const base = (import.meta.env.BASE_URL || '/').replace(/([^/])$/, '$1/');
+              return (
+                <div className="relative rounded-3xl overflow-hidden border border-neutral-200/90 dark:border-neutral-800 shadow-2xl shadow-blue-900/15 dark:shadow-black/60 bg-white dark:bg-[#15151c] mb-4 sm:mb-6 group">
+                  <video
+                    className="w-full h-auto block"
+                    src={`${base}hero/brag.mp4`}
+                    poster={`${base}hero/brag.jpg`}
+                    autoPlay={!reduceMotion}
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    aria-label="FocusLinks launch film — Where Eye Care Connects"
+                  />
+                  <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-[11px] font-semibold text-white/95 flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                    FocusLinks in 18 seconds
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Ambient Outer Backing */}
             <div className="relative rounded-3xl p-1 sm:p-2 bg-gradient-to-tr from-blue-500/25 via-indigo-500/20 to-sky-400/25 shadow-2xl shadow-blue-900/15 dark:shadow-black/70">
               
