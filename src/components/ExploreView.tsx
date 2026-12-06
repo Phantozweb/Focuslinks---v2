@@ -87,16 +87,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [savedVaultIds, setSavedVaultIds] = useState<{ [id: string]: boolean }>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Trending clinical search topics
+  // Clinical search criteria — the real consult-hub taxonomy (no invented trends)
   const trendingSearches = [
-    '#PentacamElevation',
-    '#ScleralMDF',
-    '#Atropine0.05%Study',
-    '#NarrowAngleOCT',
-    '#OptosRetinalLattice',
-    '#SalzmannDegeneration',
-    '#PellucidMarginal',
-    '#DemodexXdemvy',
+    '#Retina',
+    '#Glaucoma',
+    '#Cornea',
+    '#Myopia',
+    '#DryEye',
+    '#Cataract',
+    '#Uveitis',
+    '#Therapeutics',
   ];
 
   // Algorithmic Curation Categories
@@ -335,11 +335,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 </div>
               </div>
 
-              {/* Trending Hashtags */}
+              {/* Clinical Search Hashtags — real hub taxonomy */}
               <div>
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-neutral-400 dark:text-neutral-500 block mb-1.5 flex items-center gap-1">
                   <Flame className="h-3 w-3 text-rose-500" />
-                  Trending Clinical Search Criteria:
+                  Clinical Search Criteria:
                 </span>
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none snap-x">
                   {trendingSearches.map((tag) => (

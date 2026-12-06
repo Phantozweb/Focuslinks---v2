@@ -1,7 +1,7 @@
 import React from 'react';
 import { DoctorAvatar } from '../../../common/DoctorAvatar';
 import { AdHook, AdPunchline, StageBackdrop, TapCursor, SceneCaption, VerifiedShield } from './chrome';
-import { AVATARS } from './chrome';
+
 import { phase, easeOutCubic, easeInOutCubic, easeOutBack, adTiming } from '../sceneKit';
 import { roleById, type EcosystemRoleId } from '../../../../data/ecosystem';
 
@@ -40,58 +40,60 @@ interface CastMember {
   initials?: string;
 }
 
-/** One beat per profession, in career-arc order (student → mission). */
+/** One beat per profession, in career-arc order (student → mission).
+ *  No invented cast: every card is the ROLE speaking — initials glyph, real
+ *  career stage, what they find here. The directory supplies real people. */
 const ROLL: { role: EcosystemRoleId; lead: CastMember; second?: CastMember }[] = [
   {
     role: 'student',
-    lead: { name: 'Nadia Rahmani', cred: 'Doctor of Optometry Candidate · Class of 2027', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Optometry Student', cred: 'Class of 2027 · learn beside every discipline', initials: 'OS' },
   },
   {
     role: 'resident',
-    lead: { name: 'Dr. Andre Boucher', cred: 'Ophthalmology Resident (PGY-3) · Wills Eye Hospital', avatar: 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?w=200&auto=format&fit=crop&q=80' },
-    second: { name: 'Dr. Maya Lin', cred: 'Resident Fellow 2026 · UW Medicine', avatar: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Ophthalmology Resident', cred: 'PGY-3 · cases and pearls from the front line', initials: 'OR' },
+    second: { name: 'Resident Fellow', cred: 'Research year · publish and present', initials: 'RF' },
   },
   {
     role: 'optometrist',
-    lead: { name: 'Dr. Amara Thorne', cred: 'OD, MS, FAAO · Apex Ophthalmic Consultants', avatar: AVATARS.amara },
-    second: { name: 'Dr. Sarah Jenkins', cred: 'Primary Eye Care · San Jose, CA', avatar: AVATARS.sarah },
+    lead: { name: 'Optometrist in Practice', cred: 'OD · referrals, second opinions, peer answers', initials: 'OP' },
+    second: { name: 'Primary Eye Care OD', cred: 'Full-scope · the daily grind, shared', initials: 'PC' },
   },
   {
     role: 'ophthalmologist',
-    lead: { name: 'Dr. Hannah Weiss', cred: 'Glaucoma Specialist & Surgeon · MIGS', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80' },
-    second: { name: 'Dr. Tariq Al-Mansoor', cred: 'Retina & Vitreous Surgery · Palo Alto', avatar: AVATARS.tariq },
+    lead: { name: 'Ophthalmologist & Surgeon', cred: 'Glaucoma / MIGS · co-management that works', initials: 'OS' },
+    second: { name: 'Retina Specialist', cred: 'Surgery & imaging · case debates welcome', initials: 'RS' },
   },
   {
     role: 'optician',
-    lead: { name: 'James Whitfield', cred: 'Master Ophthalmic Optician · Lakeshore Optical Studio', avatar: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Ophthalmic Optician', cred: 'Dispensing & fitting · the craft, respected', initials: 'OO' },
   },
   {
     role: 'orthoptist',
-    lead: { name: 'Sofia Marchetti', cred: "Certified Orthoptist · Children's Hospital of Philadelphia", avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Certified Orthoptist', cred: 'Binocular vision · pediatric to neuro', initials: 'CO' },
   },
   {
     role: 'ophthalmic-nurse',
-    lead: { name: 'Grace Adeyemi', cred: 'Ophthalmic Nurse Specialist · Emory Eye Center', avatar: 'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Ophthalmic Nurse Specialist', cred: 'Peri-op & clinic · patient journeys done right', initials: 'ON' },
   },
   {
     role: 'ophthalmic-technician',
-    lead: { name: 'Derek Santos', cred: 'Imaging Lead · OCT, Ultra-Widefield & FAF', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Imaging Technician', cred: 'OCT, ultra-widefield & FAF · the data starts here', initials: 'IT' },
   },
   {
     role: 'vision-scientist',
-    lead: { name: 'Dr. Leila Haddad', cred: 'Visual Neuroscientist · Stanford Byers Eye Institute', avatar: 'https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Vision Scientist', cred: 'Visual neuroscience · lab meets clinic', initials: 'VS' },
   },
   {
     role: 'educator',
-    lead: { name: 'Dr. Alison Hartley', cred: 'Professor of Clinical Optometry · Ohio State', avatar: 'https://images.unsplash.com/photo-1544717297-fa95b6ee9643?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Clinical Educator', cred: 'Professor of optometry · teach beyond the lecture hall', initials: 'CE' },
   },
   {
     role: 'industry',
-    lead: { name: 'Michael Tran', cred: 'Director of Clinical Affairs · Ophthalmic Imaging', avatar: 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?w=200&auto=format&fit=crop&q=80' },
+    lead: { name: 'Industry Professional', cred: 'Clinical affairs & imaging · real-world evidence', initials: 'IP' },
   },
   {
     role: 'public-health',
-    lead: { name: 'Osazee Agbonlahor', cred: 'Public Health Eye Care · Treetop Vision Eye Centre, Abuja', initials: 'OA' },
+    lead: { name: 'Public Health Eye Care', cred: 'Community programs · reach beyond the clinic', initials: 'PH' },
   },
 ];
 
