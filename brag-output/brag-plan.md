@@ -278,3 +278,12 @@ persona is a neutral FL glyph; the navbar never shows a real membership ID.
 - **Team B — one batch, one focus: Post creation.** Post-creation UX and UI
   only (composer, post types, flow feasibility). Standard: a worthy, good,
   not-confusing post flow — nothing else lands in Team B's lane.
+
+## Revision 2 — one-take film (2026-12-06, later)
+
+The six-spot auto-tour is retired: the landing now plays ONE continuous film
+(`PlatformScene`) on the fixed 1280×720 stage — hook → verified network →
+consult hubs → circles & events → spotlight/explore/feed → brand punchline.
+The stage never changes size, so the page never jumps. The "Spot 01/06" strip
+and both share-copy lines are gone; the six per-feature scenes were removed
+from the build (storyboards above remain the production record).

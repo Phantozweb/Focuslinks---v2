@@ -437,7 +437,7 @@ const SYNC_STATUS_COPY: Record<
     tone: 'text-amber-600 dark:text-amber-400',
   },
   failed: {
-    label: 'Couldn’t publish — draft kept, you can retry',
+    label: 'Couldn’t publish — check the connection, or trim large images, then retry',
     Icon: AlertTriangle,
     tone: 'text-rose-600 dark:text-rose-400',
   },
@@ -1267,12 +1267,19 @@ export const UIPost: React.FC<UIPostProps> = ({
     });
   };
 
-  const isValidImageUrl = (url: string) => /^(https?:\/\/|data:image\/)/i.test(url.trim());
+  // https-only: embedded data-URL images routinely exceed the write bridge's
+  // dispatch cap and would fail at publish time with no visible reason.
+  const isValidImageUrl = (url: string) => /^https:\/\/.+/i.test(url.trim());
+  const isOverlongImageUrl = (url: string) => url.length > 2000;
 
   const handleAddImageUrl = () => {
     const url = imageUrlInput.trim();
     if (!isValidImageUrl(url)) {
-      setImageUrlError('Enter a valid image URL (http://, https:// or data:image/…).');
+      setImageUrlError('Enter an https image link — embedded file data (data:…) can’t publish. Need hosting? Upload the scan and paste its link.');
+      return;
+    }
+    if (isOverlongImageUrl(url)) {
+      setImageUrlError('That link is too long to publish. Use a shorter, direct image URL.');
       return;
     }
     if (attachedImages.length >= imageCap) {
@@ -2428,7 +2435,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                           aria-label="Image URL"
                           aria-invalid={!!imageUrlError}
                           aria-describedby={imageUrlError ? 'err-image-url' : 'uipost-image-url-hint'}
-                          placeholder={attachedImages.length >= imageCap ? 'Image limit reached' : 'Paste an image URL (https://… or data:image/…)'}
+                          placeholder={attachedImages.length >= imageCap ? 'Image limit reached' : 'Paste an https image link (uploaded scan, journal figure…)'}
                           className={`${inputBase} ${imageUrlError ? inputError : inputOk} flex-1 min-w-0`}
                         />
                         <button

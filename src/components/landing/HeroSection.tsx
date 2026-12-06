@@ -33,7 +33,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
   const [selectedScan, setSelectedScan] = useState<'oct' | 'slitlamp' | 'topography'>('oct');
   const [votedOption, setVotedOption] = useState<number | null>(0);
   const [hasLiked, setHasLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(34);
+  const [likeCount, setLikeCount] = useState(0);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showReplies, setShowReplies] = useState(false);
 
@@ -152,7 +152,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
             >
               <div className="flex items-center gap-2 text-xs font-extrabold text-neutral-500 dark:text-neutral-400 mb-2.5 px-1 uppercase tracking-wider">
                 <Sparkles className="h-3.5 w-3.5 text-blue-500 animate-pulse shrink-0" />
-                <span>Trending Clinical Focus Areas:</span>
+                <span>Clinical Focus Areas:</span>
               </div>
               
               <div className="relative w-full overflow-hidden bg-neutral-100/40 dark:bg-neutral-900/40 border border-neutral-200/50 dark:border-neutral-800/80 rounded-2xl py-3 px-3">
@@ -262,7 +262,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                     <div>
                       <h3 className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
                         <span>Clinical Case Feed</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
                           Verified Case
                         </span>
                       </h3>
@@ -322,22 +322,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                       {/* Author Bar */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
-                          <img
-                            src="https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=100&auto=format&fit=crop&q=80"
-                            alt="Dr. Elena Rostova"
-                            className="h-10 w-10 rounded-full object-cover ring-2 ring-blue-500/30"
-                          />
+                          <span className="h-10 w-10 rounded-full bg-blue-600 text-white text-sm font-black flex items-center justify-center ring-2 ring-blue-500/30 shrink-0">
+                            FL
+                          </span>
                           <div>
                             <div className="flex items-center gap-1.5">
                               <h4 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white">
-                                Dr. Elena Rostova, Optometrist, FAAO
+                                Verified Member · Founding
                               </h4>
-                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
                                 Verified
                               </span>
                             </div>
                             <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                              Cornea & Specialty Contact Lenses • St. Louis, MO
+                              Cornea &amp; Specialty Contact Lenses • Peer-reviewed case
                             </p>
                           </div>
                         </div>
@@ -459,14 +457,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                             }`}
                           >
                             <ThumbsUp className={`h-3.5 w-3.5 ${hasLiked ? 'fill-blue-600 dark:fill-blue-400' : ''}`} />
-                            <span>{likeCount} Helpful</span>
+                            <span>{likeCount > 0 ? `${likeCount} Helpful` : 'Mark helpful'}</span>
                           </button>
                           <button
                             onClick={() => setShowReplies(!showReplies)}
                             className="flex items-center gap-1 font-semibold text-neutral-600 dark:text-neutral-400 hover:text-blue-600 cursor-pointer"
                           >
                             <MessageSquare className="h-3.5 w-3.5 text-indigo-500" />
-                            <span>8 Peer Consults</span>
+                            <span>Peer Consults</span>
                           </button>
                           <button
                             onClick={() => setIsBookmarked(!isBookmarked)}
@@ -485,12 +483,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                         </button>
                       </div>
 
-                      {/* Expandable Peer Reply Sample */}
+                      {/* Expandable Peer Reply Sample — guidance, not a persona */}
                       {showReplies && (
                         <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#1a1a24] border border-neutral-200/80 dark:border-neutral-800 text-xs space-y-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-neutral-900 dark:text-white">Dr. Marcus Vance, Ophthalmologist · Retina</span>
-                            <span className="text-[10px] text-neutral-400">MD • Vitreoretinal Fellow</span>
+                            <span className="font-bold text-neutral-900 dark:text-white">Peer Recommendation — Verified Member · Retina</span>
                           </div>
                           <p className="text-neutral-700 dark:text-neutral-300">
                             I recommend flattening the landing by 1.5 steps at the 3 o&apos;clock sector to relieve blanching without reducing central clearance.
@@ -519,7 +516,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                               Clinical Consensus Poll
                             </h4>
                             <p className="text-[11px] text-neutral-400">
-                              43 Professionals Voted • Myopia Management Hub
+                              Founding Poll • Myopia Management Hub — first votes set the consensus
                             </p>
                           </div>
                         </div>
@@ -587,7 +584,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                           <h4 className="text-sm sm:text-base font-extrabold">
                             Scleral Lens & Irregular Cornea
                           </h4>
-                          <p className="text-xs text-blue-100">1,240 Professionals Collaborating</p>
+                          <p className="text-xs text-blue-100">Founding Circle — seats open at launch</p>
                         </div>
                         <button
                           onClick={() => onEnterApp('groups')}
@@ -610,7 +607,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                           <span className="font-semibold text-neutral-800 dark:text-neutral-200">
                             💬 Discussion: Limbal clearance with quadrant-specific toricity
                           </span>
-                          <span className="text-neutral-400 text-[11px]">18 replies</span>
+                          <span className="text-neutral-400 text-[11px]">open thread</span>
                         </div>
                       </div>
                     </motion.div>
