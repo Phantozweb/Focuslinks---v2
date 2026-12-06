@@ -496,7 +496,7 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         proof,
         credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash },
         recovery: { algo: 'sha256', salt: rotatedRecovery.salt, hash: rotatedRecovery.hash },
-      });
+      }, { email: resetEmail.trim(), recoveryCode: rotatedCode });
       if (result === 'dispatched') {
         setResetNotice('Password updated — sign in with your new password.');
         setResetNewCode(rotatedCode);

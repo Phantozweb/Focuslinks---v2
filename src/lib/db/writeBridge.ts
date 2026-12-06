@@ -20,6 +20,7 @@
  */
 
 import type { UserCredential } from './client';
+import { sha256Hex } from '../auth/keys';
 
 const DB_REPO: string = import.meta.env.VITE_DB_REPO ?? 'Phantozweb/FocusLinks-DBv2';
 const WRITE_TOKEN: string | undefined = import.meta.env.VITE_DB_WRITE_TOKEN;
@@ -244,7 +245,40 @@ export type PasswordResetPayload = {
   recovery: { algo: 'sha256'; salt: string; hash: string };
 };
 
-export async function dispatchPasswordReset(id: string, payload: PasswordResetPayload): Promise<DispatchResult> {
+/**
+ * Optional private-vault card backup: with it the vault also re-renders the
+ * two QR card PNGs, so a saved Recovery Card never outlives the rotation.
+ * The code transits ONLY inside qrVaultText (compact FLVAULT1 string) — the
+ * vault tool refuses plaintext `code` fields, same policy as registration.
+ */
+export type PasswordResetVaultBackup = {
+  email: string;
+  recoveryCode: string;
+};
+
+export async function dispatchPasswordReset(
+  id: string,
+  payload: PasswordResetPayload,
+  backup?: PasswordResetVaultBackup,
+): Promise<DispatchResult> {
+  // Mirror the rotation to the PRIVATE vault so its backup copy of the
+  // credential + recovery record never goes stale (the public DB below is
+  // the login source of truth — its result gates the UI; the vault mirror
+  // is fire-and-forget and must never block the reset).
+  if (backup) {
+    const email = backup.email.trim();
+    const code = backup.recoveryCode.trim().toUpperCase();
+    const hashText = await sha256Hex(payload.credential.hash);
+    void dispatchToRepo(VAULT_REPO, 'vault_password_reset', {
+      vaultPasswordReset: {
+        id,
+        email,
+        ...payload,
+        qrVaultText: `FLVAULT1|${id}|${email}|${code}`,
+        qrHashText: `FLHASH1|${id}|${hashText}`,
+      },
+    });
+  }
   return dispatch('password_reset', { passwordReset: { id, ...payload } });
 }
 

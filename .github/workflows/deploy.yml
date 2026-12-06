@@ -37,6 +37,14 @@ jobs:
 
       - name: Build with Vite
         run: npm run build
+        env:
+          # Write bridge trigger — repository_dispatch for registrations,
+          # posts, consults and password resets. The PAT lives in an Actions
+          # secret; Vite inlines it into the client bundle at build time (the
+          # app's documented "public-DB loophole": the token only pulls the
+          # trigger, every envelope is re-validated server-side by the ingest
+          # tools before anything is committed).
+          VITE_DB_WRITE_TOKEN: ${{ secrets.VITE_DB_WRITE_TOKEN }}
 
       # SPA fallback: unknown routes serve the app instead of GitHub's 404
       - name: Create SPA 404 fallback
