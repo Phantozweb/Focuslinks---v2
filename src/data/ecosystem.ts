@@ -239,11 +239,13 @@ export const DIRECTORY_FILTERS: DirectoryFilter[] = [
   { id: 'impact', label: 'Industry & Public Health', roles: ['industry', 'public-health'] }
 ];
 
+/** Stats that are true today (founding era) — only counts the product can
+ *  verify: real hub taxonomy, real role taxonomy, product policy. */
 export const ECOSYSTEM_STATS: { value: string; label: string }[] = [
-  { value: '12,400+', label: 'Verified eye care professionals' },
-  { value: '94', label: 'Countries & territories' },
+  { value: '22', label: 'Specialty consult hubs live' },
   { value: '12', label: 'Professional roles welcome' },
-  { value: '480+', label: 'Specialty Circles & hubs' }
+  { value: '100%', label: 'Credential-verified membership' },
+  { value: '24/7', label: 'Peer collaboration' }
 ];
 
 /** Primary brand tagline for the ecosystem era. */

@@ -193,7 +193,7 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-22',
         q: 'How do RSVPs and event reminders work?',
-        a: 'Tap "Join" on an event card to flip your status to "Going" (or "Interested"); your RSVP appears in the attendee stack so colleagues can see who is attending. When the event approaches, FocusLinks sends a reminder notification with the joining link — so the Scleral Symposium you RSVP\u2019d to surfaces on time, every time.'
+        a: 'Tap "Join" on an event card to flip your status to "Going" (or "Interested"); your RSVP appears in the attendee stack so colleagues can see who is attending. When the event approaches, FocusLinks sends a reminder notification with the joining link — so the next session you RSVP\u2019d to surfaces on time, every time.'
       }
     ]
   },

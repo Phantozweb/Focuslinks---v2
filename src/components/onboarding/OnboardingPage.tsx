@@ -598,7 +598,7 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                       type="text"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Dr. Sarah Jenkins, OD"
+                      placeholder="Full professional name with credentials"
                       autoComplete="name"
                       className={inputClass}
                     />

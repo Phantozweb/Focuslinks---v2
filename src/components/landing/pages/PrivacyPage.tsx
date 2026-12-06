@@ -152,7 +152,7 @@ const SECTIONS: DocSection[] = [
           'Service providers (cloud hosting, email delivery, error monitoring) process data under contract strictly on our instructions, with confidentiality and security obligations.',
           'Professional advisers (legal, audit) and authorities may receive data where reasonably necessary for legal claims or to comply with law.',
           'In a merger, acquisition or asset sale, member data may transfer to the successor entity under this same policy, with notice given beforehand.',
-          'Aggregated, de-identified statistics may be published (for example "12,400+ members") that cannot reasonably identify you.'
+          'Aggregated, de-identified statistics may be published (for example, a total member count) that cannot reasonably identify you.'
         ]
       },
       {
