@@ -296,7 +296,7 @@ export const FeatureShowcase: React.FC<FeatureShowcaseProps> = ({ onEnterApp }) 
       </p>
       <p className="mt-1.5 text-center text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-300 dark:text-neutral-600 flex items-center justify-center gap-1.5">
         <Zap className="h-3 w-3" />
-        Directed by the brag playbook · hook / proof / punchline
+        Directed by Janarthan Veeramani · hook / proof / punchline
       </p>
     </section>
   );

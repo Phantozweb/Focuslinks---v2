@@ -22,9 +22,10 @@ the real interface with real data, simulated taps, typed queries, live counters.
   hook window. Captions are the voiceover script.
 - **Every frame postable.** The hook frame, the proof frames and the punchline frame
   each stand alone as a still.
-- **Specific.** Real doctors (Amara Thorne 99%, Maya Lin 93%), real events (Scleral
-  Symposium · Oct 14 · 2.0 COPE · 342 RSVP), real consults (CSR vs occult Type 1 CNV),
-  real stories (Slit Lamp: Salzmann Nodule), real posts (myopia poll 325 votes).
+- **Specific.** Real data only: every roster, count, hub pill and post hydrates
+  from the live DB (FocusLinks-DBv2). At founding stage the spots say so
+  honestly — the founding member, the real hub taxonomy, the honest "be the
+  first" states. No invented doctors, events, votes or viewers.
 - **No generic SaaS language.** Banned: "streamline", "supercharge", "elevate".
 
 ## Shared spot structure (all six)
@@ -254,3 +255,26 @@ residency" → "Into practice — optometry and ophthalmology" → "The full cli
 team: optical, orthoptics, nursing, imaging" → "The science and the teaching" →
 "Industry and global public health" → "FocusLinks — a seat for every eye care
 professional."
+
+---
+
+## Revision — founding-state pass (2026-12-06, Team A)
+
+The storyboards above remain the production record. The spots no longer stage
+invented people or numbers: all six scenes hydrate the live DB
+(`directory/members.json`, `circles/circles.json`, `events/events.json`,
+`consults/topics.json`, `consults/questions.json`, `stories/stories.json`,
+`posts/index.json`) and render the honest founding state — real member roster,
+real hub taxonomy, dashed modality channels, "be the first" CTAs. The chrome
+persona is a neutral FL glyph; the navbar never shows a real membership ID.
+
+## Production teams (standing rule)
+
+- **Team A — 20 agents, one coordinator.** Owns everything on this showreel and
+  the home surface: all six spots, the DB the spots hydrate from, privacy
+  (no real membership IDs on public pages), and the founding-state honesty
+  pass. Work runs in agent batches under Team A; plans for the 20 agents stay
+  in the worklog.
+- **Team B — one batch, one focus: Post creation.** Post-creation UX and UI
+  only (composer, post types, flow feasibility). Standard: a worthy, good,
+  not-confusing post flow — nothing else lands in Team B's lane.

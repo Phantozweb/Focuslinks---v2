@@ -280,7 +280,9 @@ export const AppHeaderBar: React.FC<{
       </span>
       <Moon className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
       <span className="rounded-full ring-1 ring-neutral-200 dark:ring-neutral-700 p-[2.5px] flex">
-        <DoctorAvatar src={AVATARS.me} alt="Dr. Sirenjeev" className="h-6 w-6 rounded-full" />
+        <span className="h-6 w-6 rounded-full bg-blue-600 text-white text-[10px] font-black flex items-center justify-center">
+          FL
+        </span>
       </span>
     </div>
   </div>

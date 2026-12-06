@@ -14,7 +14,6 @@ import {
   DemoWindow,
   AppHeaderBar,
   SceneCaption,
-  SceneImg,
   TapCursor,
   SceneToast,
   VerifiedShield,
@@ -23,13 +22,29 @@ import {
   AdPunchline,
 } from './chrome';
 import { enterStyle, phase, easeOutCubic, typedText, tickNumber, adTiming, contentClock } from '../sceneKit';
-import { DoctorAvatar } from '../../../common/DoctorAvatar';
+import { useCollection } from '../../../../lib/db/useCollection';
+
+/** DB collection shape — the same file the live app reads (FocusLinks-DBv2). */
+interface DirectoryMembers {
+  members: {
+    id: string;
+    name: string;
+    credentials: string;
+    headline: string;
+    currentRole: string;
+    clinicName: string;
+    cityState?: string;
+    membershipId?: string;
+    connectionsCount: number;
+    isNew?: boolean;
+  }[];
+}
 
 /**
  * SPOT 01 — DIRECTORY (13.5s ad, see brag-output/brag-plan.md)
- * HOOK "The right specialist exists…" → real Peer Directory proof → punchline.
- * Real data: Dr. Amara Thorne (Apex Ophthalmic Consultants, Boston)
- * and Dr. Maya Lin (UW Medicine Eye Institute, Seattle).
+ * HOOK "The right specialist exists…" → Peer Directory proof → punchline.
+ * REAL DATA ONLY: the roster hydrates from directory/members.json — real
+ * members only, real counts only. At founding stage the scene says so.
  * Authored once at 1280×720 — identical composition on every device.
  */
 export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
@@ -39,48 +54,35 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
   // proof content keeps its authored timings, speed-squeezed into the ad contract
   const t = contentClock(tG, REVEAL_END, PUNCH_AT, CONTENT_DURATION);
 
-  const query = typedText(t, 500, 2100, 'glaucoma');
+  const membersState = useCollection<DirectoryMembers>('directory/members.json');
+  const members = membersState.data?.members ?? [];
+  const memberCount = members.length;
+
+  const query = typedText(t, 500, 2100, 'optometry');
   const showCaret = t % 700 < 380;
 
   // chip click at ~2.5s → results
   const chipActive = t >= 2500;
   const results = t >= 3100;
-  const count = tickNumber(t, 3100, 3900, 1284, 2);
+  const count = memberCount;
 
-  // Connect tap on Amara at 5.7s
+  // Connect tap on the first real member at 6s
   const connected = t >= 6000;
   const flipP = easeOutCubic(phase(t, 6000, 6500));
   const pulse = t >= 5200 && t < 6000;
 
-  // hover-lift on Amara's card while the cursor approaches the Connect button
-  const hoverA = easeOutCubic(phase(t, 5100, 5500)) * (1 - phase(t, 6600, 6900));
-
-  const doctors = [
-    {
-      name: 'Dr. Amara Thorne',
-      creds: 'OD, MS, FAAO',
-      clinic: 'Apex Ophthalmic Consultants • Boston, MA',
-      specialty: 'Glaucoma & Neuro',
-      connections: '1.2k',
-      tech: 'Spectralis OCT-A · HFA3',
-      avatar: 'https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=200&auto=format&fit=crop&q=80',
-      isNew: false,
-      start: 3100,
-    },
-    {
-      name: 'Dr. Maya Lin',
-      creds: 'OD, Resident Fellow 2026',
-      clinic: 'UW Medicine Eye Institute • Seattle, WA',
-      specialty: 'Glaucoma & Neuro',
-      connections: '318',
-      tech: 'Neuro-Rehab · VN',
-      avatar: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=200&auto=format&fit=crop&q=80',
-      isNew: true,
-      start: 3650,
-    },
-  ];
-
   const chips = ['All Specialties', 'Cornea & Sclerals', 'Pediatric Myopia', 'Glaucoma & Neuro', 'Dry Eye & Aesthetics'];
+
+  // the real roster — founding member(s) straight from the DB
+  const roster = members.slice(0, 2).map((m, i) => ({
+    name: m.name,
+    creds: m.credentials || m.currentRole || 'Verified member',
+    clinic: m.headline || m.clinicName || 'FocusLinks founding member',
+    specialty: 'Optometry & Vision Science',
+    connections: String(m.connectionsCount ?? 0),
+    isNew: i === 0 ? (m.isNew ?? true) : (m.isNew ?? false),
+    start: i === 0 ? 3100 : 3650,
+  }));
 
   return (
     <DemoWindow
@@ -108,7 +110,9 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                         Verified Eye Care Network
                       </span>
                       <span className="text-[9px] text-neutral-400 font-mono">
-                        {tickNumber(t, 200, 900, 0, 1284).toLocaleString()} Professionals On-Call
+                        {memberCount > 0
+                          ? `${tickNumber(t, 200, 900, 0, memberCount).toLocaleString()} Professionals On-Call`
+                          : 'Founding roster — first members in review'}
                       </span>
                     </div>
                     <h3 className="text-[15px] font-black tracking-tight mt-0.5">Peer Directory</h3>
@@ -139,7 +143,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                 </span>
               </div>
 
-              {/* specialty chips — real labels, cursor clicks Glaucoma & Neuro */}
+              {/* specialty chips — real taxonomy labels */}
               <div className="flex items-center gap-1.5 h-[28px] shrink-0 overflow-hidden">
                 <span className="text-[10px] font-semibold text-neutral-400 shrink-0">Specialty:</span>
                 {chips.map((c, i) => {
@@ -161,12 +165,12 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                 })}
               </div>
 
-              {/* summary bar — real copy */}
+              {/* summary bar — real copy, real count */}
               <div className="flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400 h-[18px] shrink-0">
                 <span>
                   Showing{' '}
-                  <strong className="text-neutral-900 dark:text-white font-bold">{results ? count : 1284}</strong>{' '}
-                  eye care professionals
+                  <strong className="text-neutral-900 dark:text-white font-bold">{results ? count : count}</strong>{' '}
+                  {count === 1 ? 'eye care professional' : 'eye care professionals'}
                   {chipActive && ' (1 filter applied)'}
                 </span>
                 {chipActive && (
@@ -174,29 +178,20 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                 )}
               </div>
 
-              {/* doctor cards — real directory card recipe */}
+              {/* member cards — real directory members from the DB */}
               <div className="space-y-2">
-                {doctors.map((d, di) => (
+                {roster.map((d, di) => (
                   <div
                     key={d.name}
                     className="rounded-xl bg-white dark:bg-[#18181c] border border-neutral-200 dark:border-neutral-800 shadow-sm px-3.5 h-[84px] flex items-center gap-3.5"
                     style={{
                       ...enterStyle(t, d.start, d.start + 550),
-                      transform: `${enterStyle(t, d.start, d.start + 550).transform} ${
-                        di === 0 && hoverA > 0 ? `translateY(${-2 * hoverA}px)` : ''
-                      }`,
-                      boxShadow:
-                        di === 0 && hoverA > 0
-                          ? `0 ${10 * hoverA}px ${24 * hoverA}px -8px rgba(37,99,235,${0.25 * hoverA})`
-                          : undefined,
                     }}
                   >
                     <div className="relative shrink-0">
-                      <DoctorAvatar
-                        src={d.avatar}
-                        alt={d.name}
-                        className="h-[52px] w-[52px] rounded-full ring-2 ring-neutral-200 dark:ring-neutral-700"
-                      />
+                      <span className="h-[52px] w-[52px] rounded-full bg-blue-600 text-white text-lg font-black flex items-center justify-center ring-2 ring-neutral-200 dark:ring-neutral-700">
+                        {d.name.trim().charAt(0)}
+                      </span>
                       <VerifiedShield className="h-5 w-5 p-[3px] -bottom-1 -right-1" badge="h-3 w-3" />
                     </div>
 
@@ -205,7 +200,7 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                         <span className="text-[15px] font-bold text-neutral-900 dark:text-white truncate">{d.name}</span>
                         {d.isNew && (
                           <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/60 dark:border-blue-900/60 px-1.5 py-0 rounded">
-                            <Award className="h-2.5 w-2.5" /> NEW FELLOW
+                            <Award className="h-2.5 w-2.5" /> FOUNDING
                           </span>
                         )}
                       </div>
@@ -220,89 +215,61 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                           <Users className="h-2.5 w-2.5" /> {d.connections} connections
                         </span>
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400">
-                          {d.tech}
+                          Credential verified
                         </span>
                       </div>
                     </div>
 
-                    <div className="shrink-0 w-[188px] flex flex-col items-end justify-center gap-2">
-                      {/* mutual connections — the social proof, replacing the old ranking bar */}
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex -space-x-1.5">
-                          <img
-                            src="https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=100&auto=format&fit=crop&q=80"
-                            alt="Mutual connection"
-                            className="h-5 w-5 rounded-full object-cover ring-2 ring-white dark:ring-[#18181c]"
-                          />
-                          <img
-                            src="https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=100&auto=format&fit=crop&q=80"
-                            alt="Mutual connection"
-                            className="h-5 w-5 rounded-full object-cover ring-2 ring-white dark:ring-[#18181c]"
-                          />
-                          <span className="h-5 w-5 rounded-full bg-neutral-200 dark:bg-neutral-700 ring-2 ring-white dark:ring-[#18181c] text-[8px] font-black flex items-center justify-center text-neutral-600 dark:text-neutral-200">
-                            +9
-                          </span>
-                        </div>
-                        <span className="text-[9px] text-neutral-400 font-medium">11 mutual connections</span>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-1.5">
-                        <span className="h-[30px] w-[30px] rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] flex items-center justify-center text-neutral-500">
-                          <MessageSquare className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="h-[30px] px-2 rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] text-neutral-900 dark:text-white text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap">
-                          View Profile <ArrowUpRight className="h-3 w-3 text-neutral-400 shrink-0" />
-                        </span>
-                        {/* Amara's connect button flips to Connected */}
-                        <span
-                          className={`h-[30px] px-2.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors ${
-                            d.name === 'Dr. Amara Thorne' && connected
-                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300/40'
-                              : `bg-blue-600 text-white shadow-sm ${
-                                  pulse && d.name === 'Dr. Amara Thorne' ? 'ring-4 ring-blue-500/30' : ''
-                                }`
-                          } ${d.name !== 'Dr. Amara Thorne' ? 'opacity-90' : ''}`}
-                          style={
-                            d.name === 'Dr. Amara Thorne'
-                              ? { transform: `scale(${1 + flipP * 0.06})` }
-                              : undefined
-                          }
-                        >
-                          {d.name === 'Dr. Amara Thorne' && connected ? (
-                            <>
-                              <Check className="h-3 w-3" /> Connected
-                            </>
-                          ) : (
-                            <>
-                              <UserPlus className="h-3 w-3" /> Connect
-                            </>
-                          )}
-                        </span>
-                      </div>
+                    <div className="shrink-0 w-[188px] flex items-center justify-end gap-1.5">
+                      <span className="h-[30px] w-[30px] rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] flex items-center justify-center text-neutral-500">
+                        <MessageSquare className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="h-[30px] px-2 rounded-lg border border-neutral-200 dark:border-neutral-700/80 bg-white dark:bg-[#202026] text-neutral-900 dark:text-white text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap">
+                        View Profile <ArrowUpRight className="h-3 w-3 text-neutral-400 shrink-0" />
+                      </span>
+                      {/* the founding member's connect button flips to Connected */}
+                      <span
+                        className={`h-[30px] px-2.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                          di === 0 && connected
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300/40'
+                            : `bg-blue-600 text-white shadow-sm ${
+                                pulse && di === 0 ? 'ring-4 ring-blue-500/30' : ''
+                              }`
+                        }`}
+                        style={di === 0 ? { transform: `scale(${1 + flipP * 0.06})` } : undefined}
+                      >
+                        {di === 0 && connected ? (
+                          <>
+                            <Check className="h-3 w-3" /> Connected
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-3 w-3" /> Connect
+                          </>
+                        )}
+                      </span>
                     </div>
                   </div>
                 ))}
 
-                {/* Profile peek card — hints at the full profile behind the tap */}
+                {/* founding strip — the honest growth story */}
                 <div
                   className="rounded-xl border border-dashed border-neutral-300/80 dark:border-neutral-700 bg-white/60 dark:bg-[#141418]/60 px-3.5 h-[52px] flex items-center gap-3.5"
                   style={enterStyle(t, 7400, 8100)}
                 >
-                  <SceneImg
-                    src="https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=400&auto=format&fit=crop&q=80"
-                    alt="Profile preview"
-                    className="h-9 w-14 rounded-lg shrink-0"
-                  />
+                  <span className="h-9 w-9 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200/60 dark:border-blue-900/50 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <span className="block text-[11px] font-bold text-neutral-800 dark:text-neutral-100">
-                      Director of Glaucoma Services · Harvard Affiliate
+                      Every registration is vetted by the clinical review board
                     </span>
                     <span className="block text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
-                      Full profile · posts · network · 32 published cases
+                      Degrees, college IDs and regional licenses — peer-only, worldwide
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 shrink-0 flex items-center gap-0.5">
-                    Open <ArrowUpRight className="h-3 w-3" />
+                    Join the roster <ArrowUpRight className="h-3 w-3" />
                   </span>
                 </div>
               </div>
@@ -315,14 +282,16 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
                 ]}
               />
 
-              <SceneToast t={t} start={6500}>
-                <span className="h-5 w-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                  <Check className="h-3 w-3" />
-                </span>
-                <span className="text-[12px] font-bold text-white dark:text-neutral-900">
-                  Connected · Dr. Amara Thorne
-                </span>
-              </SceneToast>
+              {roster[0] && (
+                <SceneToast t={t} start={6500}>
+                  <span className="h-5 w-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                    <Check className="h-3 w-3" />
+                  </span>
+                  <span className="text-[12px] font-bold text-white dark:text-neutral-900">
+                    Connected · {roster[0].name}
+                  </span>
+                </SceneToast>
+              )}
             </div>
           </div>
 
@@ -330,9 +299,9 @@ export const DirectoryScene: React.FC<{ t: number }> = ({ t: tG }) => {
             t={tG}
             beats={[
               [0, 2500, 'The right specialist exists. Finding them is the hard part.'],
-              [2500, 4600, 'Peer Directory — 1,284 verified professionals, on-call'],
-              [4600, 6600, 'Type. Filter. Two perfect matches.'],
-              [6600, 9200, 'Real profiles — posts, peers, mutual connections'],
+              [2500, 4600, `Peer Directory — ${count} verified founding ${count === 1 ? 'member' : 'members'}, on-call`],
+              [4600, 6600, 'Type. Filter. Real members, real credentials.'],
+              [6600, 9200, 'Full profiles — posts, peers, connections'],
               [9200, 11300, 'One tap to connect. Open the profile. Done.'],
               [11300, 13500, 'FocusLinks Directory — your network, worldwide.'],
             ]}
