@@ -128,6 +128,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     'grand-rounds': { specialty: 'Grand Rounds', specialtyColor: 'from-purple-600 to-pink-600', modality: 'Grand Rounds', difficulty: 'Grand Rounds' },
     'article': { specialty: 'Clinical Article', specialtyColor: 'from-sky-500 to-blue-600', modality: 'Clinical Article', difficulty: 'Clinical Case' },
     'media': { specialty: 'Clinical Media', specialtyColor: 'from-rose-500 to-pink-600', modality: 'Clinical Media', difficulty: 'Clinical Case' },
+    'fundus-photo': { specialty: 'Retina & Posterior', specialtyColor: 'from-indigo-600 to-violet-600', modality: 'Fundus Photography', difficulty: 'Board Level' },
+    'octa': { specialty: 'Retina & Posterior', specialtyColor: 'from-indigo-600 to-violet-600', modality: 'OCT Angiography', difficulty: 'Fellowship' },
+    'visual-fields': { specialty: 'Neuro & Glaucoma', specialtyColor: 'from-purple-600 to-indigo-600', modality: 'Perimetry', difficulty: 'Board Level' },
+    'tonometry': { specialty: 'Glaucoma Care', specialtyColor: 'from-teal-600 to-emerald-600', modality: 'Tonometry', difficulty: 'Board Level' },
+    'pachymetry': { specialty: 'Cornea & Ectasia', specialtyColor: 'from-blue-600 to-indigo-600', modality: 'Pachymetry', difficulty: 'Board Level' },
+    'keratometry': { specialty: 'Cornea & Ectasia', specialtyColor: 'from-blue-600 to-indigo-600', modality: 'Keratometry', difficulty: 'Board Level' },
+    'biometry': { specialty: 'Cataract & Refractive', specialtyColor: 'from-sky-600 to-blue-600', modality: 'Biometry / IOL', difficulty: 'Fellowship' },
+    'gonioscopy': { specialty: 'Glaucoma Care', specialtyColor: 'from-teal-600 to-emerald-600', modality: 'Gonioscopy', difficulty: 'Fellowship' },
+    'refraction': { specialty: 'Primary Eye Care', specialtyColor: 'from-cyan-600 to-teal-600', modality: 'Refraction', difficulty: 'Clinical Case' },
+    'external-photo': { specialty: 'Anterior Segment', specialtyColor: 'from-emerald-600 to-teal-600', modality: 'External Imaging', difficulty: 'Clinical Case' },
+    'ultrasound': { specialty: 'Retina & Posterior', specialtyColor: 'from-indigo-600 to-violet-600', modality: 'B-Scan Ultrasound', difficulty: 'Fellowship' },
+    'video-case': { specialty: 'Surgical & Procedural', specialtyColor: 'from-orange-600 to-rose-600', modality: 'Video Case', difficulty: 'Grand Rounds' },
+    'case-discussion': { specialty: 'Peer Discussion', specialtyColor: 'from-amber-600 to-orange-600', modality: 'Open Discussion', difficulty: 'Clinical Case' },
+    'journal-club': { specialty: 'Evidence & Literature', specialtyColor: 'from-violet-600 to-purple-600', modality: 'Journal Club', difficulty: 'Grand Rounds' },
   };
 
   const titleOf = (p: ClinicalPost): string => {

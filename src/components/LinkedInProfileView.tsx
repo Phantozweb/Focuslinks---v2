@@ -28,6 +28,18 @@ import { DoctorProfile, SpecialtyEndorsement, ClinicalPost } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
 import { ROLE_MAP, type EcosystemRole } from '../data/ecosystem';
 import { useUserAnalytics } from '../lib/analytics/useUserAnalytics';
+import {
+  useProfileDraft, EditDock, EInput, ETextarea,
+  ExperienceEditor, EducationEditor, CertificationEditor, PublicationEditor,
+  AddChip, newExperience, newEducation, newCertification, newPublication,
+} from './profile/profileEditing';
+
+const OPEN_TO_CHIPS: { key: 'referrals' | 'consulting' | 'clinicalTrials' | 'locumTenens'; label: string }[] = [
+  { key: 'referrals', label: 'Open to Patient Referrals' },
+  { key: 'consulting', label: 'Open to Peer Consulting' },
+  { key: 'clinicalTrials', label: 'Open to Clinical Trials' },
+  { key: 'locumTenens', label: 'Open to Locum Tenens' },
+];
 
 /** Small ecosystem role chip (e.g. "Ophthalmologist", "Optometrist") colored per role. */
 const RoleBadge: React.FC<{ role: EcosystemRole }> = ({ role }) => {
@@ -70,6 +82,20 @@ const POST_CATEGORY_LABELS: Record<string, string> = {
   'grand-rounds': 'Grand Rounds',
   'article': 'Article',
   'media': 'Media',
+  'fundus-photo': 'Fundus Photo',
+  'octa': 'OCT-A',
+  'visual-fields': 'Visual Fields',
+  'tonometry': 'Tonometry',
+  'pachymetry': 'Pachymetry',
+  'keratometry': 'Keratometry',
+  'biometry': 'Biometry',
+  'gonioscopy': 'Gonioscopy',
+  'refraction': 'Refraction',
+  'external-photo': 'External Photo',
+  'ultrasound': 'B-Scan',
+  'video-case': 'Video Case',
+  'case-discussion': 'Case Discussion',
+  'journal-club': 'Journal Club',
 };
 
 /** First name for friendly copy — skips professional titles ("Dr. Amara Thorne" → "Amara"). */
@@ -89,7 +115,8 @@ const greetingNameOf = (name: string): string => {
 interface LinkedInProfileViewProps {
   profile: DoctorProfile;
   isCurrentUser: boolean;
-  onEditProfile: () => void;
+  /** When provided (own profile, logged in), the page supports in-place editing. */
+  onSaveProfile?: (updated: DoctorProfile) => void;
   onToggleEndorse: (specialtyId: string) => void;
   onSelectPost?: (post: ClinicalPost) => void;
   onDeletePost?: (postId: string) => void;
@@ -103,7 +130,7 @@ interface LinkedInProfileViewProps {
 export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
   profile,
   isCurrentUser,
-  onEditProfile,
+  onSaveProfile,
   onToggleEndorse,
   posts,
   onDeletePost,
@@ -113,6 +140,26 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
 }) => {
   // Social-first tab order: what this member shares comes before where they trained.
   const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'background' | 'network'>('posts');
+  const [viewAsVisitor, setViewAsVisitor] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const pd = useProfileDraft(profile);
+  const canEdit = isCurrentUser && typeof onSaveProfile === 'function';
+  const visitorPerspective = !isCurrentUser || viewAsVisitor;
+  const startEdit = () => {
+    if (!canEdit || pd.editing) return;
+    pd.start();
+  };
+  const handleProfileSave = () => {
+    const cleaned = pd.clean();
+    if (!cleaned) return;
+    setSavingProfile(true);
+    try {
+      onSaveProfile?.(cleaned);
+    } finally {
+      setSavingProfile(false);
+      pd.cancel();
+    }
+  };
   const [isConnected, setIsConnected] = useState(false);
   const [connectionCount, setConnectionCount] = useState(profile.connectionsCount);
   const [networkConnectedIds, setNetworkConnectedIds] = useState<Set<string>>(new Set());
@@ -204,13 +251,28 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onEditProfile}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all shadow-xs cursor-pointer text-xs"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-            <span>Edit My Profile</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {canEdit && (
+              <button
+                onClick={() => setViewAsVisitor((v) => !v)}
+                title="Preview your profile exactly the way other members see it"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs border ${
+                  viewAsVisitor
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                    : 'bg-white/70 dark:bg-white/10 border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>{viewAsVisitor ? 'Exit preview' : 'View as member'}</span>
+              </button>
+            )}
+            {canEdit && !pd.editing && (
+              <button onClick={startEdit} className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all shadow-xs cursor-pointer text-xs">
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Edit My Profile</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 text-xs">
@@ -229,6 +291,8 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      {pd.editing && <EditDock dirty={pd.dirty} saving={savingProfile} onCancel={pd.cancel} onSave={handleProfileSave} />}
 
       {/* Main Member Profile Header Card */}
       <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] overflow-hidden shadow-xs">
@@ -251,11 +315,11 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             <span>{profile.clinicName}</span>
           </div>
 
-          {isCurrentUser && (
+          {canEdit && (
             <button
-              onClick={onEditProfile}
+              onClick={startEdit}
               className="absolute top-4 right-4 bg-black/60 hover:bg-black/80 backdrop-blur-md p-2 rounded-full text-white/90 transition-colors"
-              title="Update Banner"
+              title="Update banner — starts an edit session"
             >
               <Camera className="h-4 w-4" />
             </button>
@@ -276,9 +340,9 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
 
             {/* Profile Action Buttons */}
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
-              {isCurrentUser ? (
+              {!visitorPerspective ? (
                 <button
-                  onClick={onEditProfile}
+                  onClick={startEdit}
                   className="flex items-center gap-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#202024] px-4 py-2 text-sm font-semibold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors shadow-2xs"
                 >
                   <Edit3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -308,7 +372,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                   </button>
 
                   <button
-                    onClick={() => setShowConsultModal(true)}
+                    onClick={() => { if (!viewAsVisitor) setShowConsultModal(true); }}
                     className="flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-sm font-semibold transition-colors shadow-2xs"
                   >
                     <Stethoscope className="h-4 w-4" />
@@ -319,15 +383,47 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
           </div>
 
+          {pd.editing && pd.draft && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-500/80 mb-1">Avatar image link</label>
+                <EInput value={pd.draft.avatar} onChange={(e) => pd.setField('avatar', e.target.value)} placeholder="https:// portrait link" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-500/80 mb-1">Banner image link</label>
+                <EInput value={pd.draft.bannerImage} onChange={(e) => pd.setField('bannerImage', e.target.value)} placeholder="https:// banner link" />
+              </div>
+            </div>
+          )}
+
           {/* Name & Credentials */}
           <div className="mt-4 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-neutral-100 tracking-tight">
-                {profile.name}
-              </h1>
-              <span className="text-base sm:text-lg font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-0.5 rounded-md border border-blue-200 dark:border-blue-900/50">
-                {profile.credentials}
-              </span>
+              {pd.editing && pd.draft ? (
+                <div className="flex flex-wrap items-center gap-2 w-full">
+                  <EInput
+                    value={pd.draft.name}
+                    onChange={(e) => pd.setField('name', e.target.value)}
+                    placeholder="Your full name"
+                    className="flex-1 min-w-[200px] text-2xl sm:text-3xl font-extrabold tracking-tight py-1.5"
+                  />
+                  <EInput
+                    value={pd.draft.credentials}
+                    onChange={(e) => pd.setField('credentials', e.target.value)}
+                    placeholder="OD, FAAO, FSLS"
+                    className="w-44 text-base sm:text-lg font-bold text-blue-700 dark:text-blue-300 py-1"
+                  />
+                </div>
+              ) : (
+                <>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-neutral-100 tracking-tight">
+                    {profile.name}
+                  </h1>
+                  <span className="text-base sm:text-lg font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-0.5 rounded-md border border-blue-200 dark:border-blue-900/50">
+                    {profile.credentials}
+                  </span>
+                </>
+              )}
               {professionRole && <RoleBadge role={professionRole} />}
               {profile.verified && (
                 <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
@@ -337,26 +433,51 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
             </div>
 
             {/* Professional Headline */}
-            <p className="text-sm sm:text-base text-neutral-700 dark:text-neutral-300 font-medium leading-relaxed max-w-3xl">
-              {profile.headline}
-            </p>
+            {pd.editing && pd.draft ? (
+              <ETextarea
+                value={pd.draft.headline}
+                onChange={(e) => pd.setField('headline', e.target.value)}
+                rows={2}
+                maxLength={140}
+                placeholder="One-line headline peers will see everywhere"
+                className="text-sm sm:text-base font-medium max-w-3xl"
+              />
+            ) : (
+              <p className="text-sm sm:text-base text-neutral-700 dark:text-neutral-300 font-medium leading-relaxed max-w-3xl">
+                {profile.headline}
+              </p>
+            )}
 
             {/* Practice & Academic Anchor */}
             <div className="flex flex-wrap items-center gap-y-1 gap-x-4 pt-1 text-xs text-neutral-600 dark:text-neutral-400">
-              <span className="flex items-center gap-1 font-semibold text-neutral-800 dark:text-neutral-200">
-                <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                {profile.clinicName}
-              </span>
+              {pd.editing && pd.draft ? (
+                <span className="flex items-center gap-1 flex-1 min-w-[190px]">
+                  <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <EInput value={pd.draft.clinicName} onChange={(e) => pd.setField('clinicName', e.target.value)} placeholder="Practice / institute" className="text-xs py-1 font-semibold" />
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 font-semibold text-neutral-800 dark:text-neutral-200">
+                  <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  {profile.clinicName}
+                </span>
+              )}
               {profile.education[0]?.institution && (
                 <span className="flex items-center gap-1">
                   <GraduationCap className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                   {profile.education[0].institution}
                 </span>
               )}
-              <span className="flex items-center gap-1 text-neutral-500">
-                <MapPin className="h-3.5 w-3.5" />
-                {profile.location}
-              </span>
+              {pd.editing && pd.draft ? (
+                <span className="flex items-center gap-1 flex-1 min-w-[170px]">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
+                  <EInput value={pd.draft.location} onChange={(e) => pd.setField('location', e.target.value)} placeholder="City, State" className="text-xs py-1" />
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-neutral-500">
+                  <MapPin className="h-3.5 w-3.5" />
+                  {profile.location}
+                </span>
+              )}
             </div>
 
             {/* Connections / Followers / Mutual — tap to open the Network tab */}
@@ -398,31 +519,53 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                   <span className="rounded bg-blue-600 text-white px-1.5 py-0.2 text-[10px] font-semibold">Active</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {profile.openTo.referrals && (
-                    <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
-                      ✓ Open to Patient Referrals
-                    </span>
-                  )}
-                  {profile.openTo.consulting && (
-                    <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
-                      ✓ Open to Peer Consulting
-                    </span>
-                  )}
-                  {profile.openTo.clinicalTrials && (
-                    <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
-                      ✓ Open to Clinical Trials
-                    </span>
-                  )}
-                  {profile.openTo.locumTenens && (
-                    <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
-                      ✓ Open to Locum Tenens
-                    </span>
-                  )}
+                  {pd.editing && pd.draft
+                    ? OPEN_TO_CHIPS.map(({ key, label }) => {
+                        const on = pd.draft!.openTo[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => pd.setField('openTo', { ...pd.draft!.openTo, [key]: !on })}
+                            className={`px-2 py-0.5 rounded border text-xs font-bold cursor-pointer transition-colors ${
+                              on
+                                ? 'bg-blue-600 border-blue-600 text-white'
+                                : 'bg-white dark:bg-[#1a1a20] border-blue-200 dark:border-blue-900 text-blue-400'
+                            }`}
+                          >
+                            {on ? '✓ ' : '+ '}{label}
+                          </button>
+                        );
+                      })
+                    : (
+                      <>
+                        {profile.openTo.referrals && (
+                          <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
+                            ✓ Open to Patient Referrals
+                          </span>
+                        )}
+                        {profile.openTo.consulting && (
+                          <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
+                            ✓ Open to Peer Consulting
+                          </span>
+                        )}
+                        {profile.openTo.clinicalTrials && (
+                          <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
+                            ✓ Open to Clinical Trials
+                          </span>
+                        )}
+                        {profile.openTo.locumTenens && (
+                          <span className="bg-white dark:bg-[#1a1a20] px-2 py-0.5 rounded border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 font-medium">
+                            ✓ Open to Locum Tenens
+                          </span>
+                        )}
+                      </>
+                    )}
                 </div>
               </div>
               {isCurrentUser && (
                 <button
-                  onClick={onEditProfile}
+                  onClick={startEdit}
                   className="text-blue-600 dark:text-blue-400 hover:underline font-semibold shrink-0 ml-2"
                 >
                   Edit Preferences
@@ -697,16 +840,33 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </h2>
               {isCurrentUser && (
                 <button
-                  onClick={onEditProfile}
-                  className="text-neutral-400 hover:text-blue-600 p-1 rounded-md"
+                  onClick={startEdit}
+                  title="Edit about"
+                  className="text-neutral-400 hover:text-blue-600 p-1 rounded-md cursor-pointer"
                 >
                   <Edit3 className="h-4 w-4" />
                 </button>
               )}
             </div>
-            <div className="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed whitespace-pre-line space-y-3">
-              {profile.about}
-            </div>
+            {pd.editing && pd.draft ? (
+              <div className="space-y-2">
+                <ETextarea
+                  value={pd.draft.about}
+                  onChange={(e) => pd.setField('about', e.target.value)}
+                  rows={9}
+                  placeholder="Your clinical story — de-identified, first person, the way you'd introduce yourself at a congress…"
+                  className="text-sm min-h-[220px]"
+                />
+                <div className="flex items-center justify-between text-[10px] font-medium text-neutral-400">
+                  <span>Line breaks are kept — write it the way peers will read it.</span>
+                  <span className={pd.draft.about.length > 3000 ? 'text-rose-500 font-bold' : ''}>{pd.draft.about.length}/3000</span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed whitespace-pre-line space-y-3">
+                {profile.about}
+              </div>
+            )}
           </div>
 
           {/* Clinical Specialties & Peer Endorsement Engine */}
@@ -844,14 +1004,29 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
                 Experience & Practice Appointments
               </h2>
               {isCurrentUser && (
-                <button onClick={onEditProfile} className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1">
+                <button
+                  onClick={() => (pd.editing ? pd.addToList('experiences', newExperience()) : startEdit())}
+                  className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
+                >
                   <Plus className="h-3.5 w-3.5" /> Add Role
                 </button>
               )}
             </div>
 
             <div className="space-y-6">
-              {profile.experiences.map((exp) => (
+              {pd.editing && pd.draft ? pd.draft.experiences.map((exp) => (
+                <ExperienceEditor
+                  key={exp.id}
+                  value={exp}
+                  techText={pd.techTexts[exp.id] ?? ''}
+                  onTechText={(t) => {
+                    pd.setTechTexts((prev) => ({ ...prev, [exp.id]: t }));
+                    pd.patchList('experiences', exp.id, { technologiesUsed: t.split(',').map((x) => x.trim()).filter(Boolean) });
+                  }}
+                  onChange={(patch) => pd.patchList('experiences', exp.id, patch)}
+                  onRemove={() => pd.removeFromList('experiences', exp.id)}
+                />
+              )) : profile.experiences.map((exp) => (
                 <div key={exp.id} className="relative pl-6 border-l-2 border-neutral-200 dark:border-neutral-800 pb-2 last:pb-0">
                   {/* Timeline bullet */}
                   <div className={`absolute -left-[9px] top-1 h-4 w-4 rounded-full border-2 border-white dark:border-[#18181b] ${
@@ -910,9 +1085,12 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               <GraduationCap className="h-5 w-5 text-indigo-600" />
               Education & Subspecialty Training
             </h2>
+            {pd.editing && <AddChip label="Add education" onClick={() => pd.addToList('education', newEducation())} />}
 
             <div className="space-y-4">
-              {profile.education.map((edu) => (
+              {pd.editing && pd.draft ? pd.draft.education.map((edu) => (
+                <EducationEditor key={edu.id} value={edu} onChange={(patch) => pd.patchList('education', edu.id, patch)} onRemove={() => pd.removeFromList('education', edu.id)} />
+              )) : profile.education.map((edu) => (
                 <div key={edu.id} className="p-4 rounded-xl bg-neutral-50/60 dark:bg-[#131316] border border-neutral-200/70 dark:border-neutral-800/80 space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -940,15 +1118,18 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
           </div>
 
           {/* Board Certifications & Licensure */}
-          {profile.certifications.length > 0 && (
+          {(profile.certifications.length > 0 || pd.editing) && (
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
               <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-600" />
                 Certifications & Licensure
               </h2>
+              {pd.editing && <AddChip label="Add certification" onClick={() => pd.addToList('certifications', newCertification())} />}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {profile.certifications.map((cert) => (
+                {pd.editing && pd.draft ? pd.draft.certifications.map((cert) => (
+                  <CertificationEditor key={cert.id} value={cert} onChange={(patch) => pd.patchList('certifications', cert.id, patch)} onRemove={() => pd.removeFromList('certifications', cert.id)} />
+                )) : profile.certifications.map((cert) => (
                   <div
                     key={cert.id}
                     className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-1"
@@ -1001,20 +1182,23 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
           )}
 
           {/* Publications & CE */}
-          {profile.publications.length > 0 && (
+          {(profile.publications.length > 0 || pd.editing) && (
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] p-6 shadow-2xs space-y-4">
               <div>
                 <h2 className="text-base font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                   <FileText className="h-5 w-5 text-blue-600" />
                   Publications & Continuing Education
                 </h2>
+                {pd.editing && <AddChip label="Add publication" onClick={() => pd.addToList('publications', newPublication())} />}
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Indexed in PubMed / MEDLINE and major eye care & vision science society proceedings
                 </p>
               </div>
 
               <div className="space-y-4">
-                {profile.publications.map((pub) => (
+                {pd.editing && pd.draft ? pd.draft.publications.map((pub) => (
+                  <PublicationEditor key={pub.id} value={pub} onChange={(patch) => pd.patchList('publications', pub.id, patch)} onRemove={() => pd.removeFromList('publications', pub.id)} />
+                )) : profile.publications.map((pub) => (
                   <div
                     key={pub.id}
                     className="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-[#131316] space-y-2"

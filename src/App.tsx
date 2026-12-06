@@ -9,7 +9,6 @@ import { CirclesView } from './components/CirclesView';
 import { DoctorsDirectoryView } from './components/DoctorsDirectoryView';
 import { StoryModal } from './components/StoryModal';
 import { UIPost } from './components/UIPost';
-import { EditProfileImmersive } from './components/profile/EditProfileImmersive';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { LandingPage } from './components/landing';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -1500,7 +1499,7 @@ export default function App() {
                 if (!isLoggedIn) {
                   setIsPopupLoginOpen(true);
                 } else {
-                  setIsEditProfileOpen(true);
+                  setCurrentTab('profile');
                 }
               }}
             />
@@ -1523,13 +1522,7 @@ export default function App() {
             <LinkedInProfileView
               profile={viewingDoctor.id === currentUser.id ? currentUser : viewingDoctor}
               isCurrentUser={viewingDoctor.id === currentUser.id}
-              onEditProfile={() => {
-                if (!isLoggedIn) {
-                  setIsPopupLoginOpen(true);
-                } else {
-                  setIsEditProfileOpen(true);
-                }
-              }}
+              onSaveProfile={handleSaveProfile}
               onToggleEndorse={(skill) => {
                 if (!isLoggedIn) {
                   setIsPopupLoginOpen(true);
@@ -1598,13 +1591,6 @@ export default function App() {
         onSubmitPost={handleCreatePost}
         syncState={postSyncState}
         initialMode={createPostMode}
-      />
-
-      <EditProfileImmersive
-        isOpen={isEditProfileOpen}
-        onClose={() => setIsEditProfileOpen(false)}
-        profile={currentUser}
-        onSave={handleSaveProfile}
       />
 
       <NotificationsDrawer

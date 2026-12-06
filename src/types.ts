@@ -178,7 +178,17 @@ export interface ClinicalPost {
   images?: string[];
   imageAlts?: string[]; // alt text per image (accessibility)
   aspectRatio?: 'tall' | 'square' | 'wide' | 'panoramic';
-  cardCategory?: 'slit-lamp' | 'oct' | 'topography' | 'poll' | 'pearl' | 'grand-rounds' | 'article' | 'media';
+  /**
+   * Case-sharing taxonomy. The first eight values are the classic scan badge
+   * categories; the rest are the clinical imaging / discussion modalities a
+   * member can file a case under. Display maps live in UIPost (picker),
+   * ExploreView (explore cards) and LinkedInProfileView (chips).
+   */
+  cardCategory?: 'slit-lamp' | 'oct' | 'topography' | 'grand-rounds'
+    | 'fundus-photo' | 'octa' | 'visual-fields' | 'tonometry' | 'pachymetry'
+    | 'keratometry' | 'biometry' | 'gonioscopy' | 'refraction'
+    | 'external-photo' | 'ultrasound' | 'video-case' | 'case-discussion' | 'journal-club'
+    | 'poll' | 'pearl' | 'article' | 'media';
   pearlHeadline?: string;
   articleMetadata?: ClinicalArticleMetadata;
   savedCollection?: string;

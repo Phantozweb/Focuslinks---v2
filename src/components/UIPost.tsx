@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
+  Search,
   X,
   Sparkles,
   BookOpen,
@@ -80,15 +81,47 @@ interface ComposerImage {
 type ClinicalCardCategory = NonNullable<ClinicalPost['cardCategory']>;
 export type CaseScanCategory = Extract<
   ClinicalCardCategory,
-  'oct' | 'slit-lamp' | 'topography' | 'grand-rounds'
+  'oct' | 'slit-lamp' | 'topography' | 'grand-rounds' | 'fundus-photo' | 'octa'
+  | 'visual-fields' | 'tonometry' | 'pachymetry' | 'keratometry' | 'biometry'
+  | 'gonioscopy' | 'refraction' | 'external-photo' | 'ultrasound' | 'video-case'
+  | 'case-discussion' | 'journal-club'
 >;
 
-const CASE_CATEGORY_OPTIONS: { value: CaseScanCategory; label: string }[] = [
-  { value: 'oct', label: 'AS-OCT & Scans' },
-  { value: 'slit-lamp', label: 'Slit-Lamp Bio' },
-  { value: 'topography', label: 'Corneal Topography' },
-  { value: 'grand-rounds', label: 'Grand Rounds' },
+/**
+ * The full case taxonomy — 18 clinical categories, not four. Grouped so the
+ * picker reads like the clinic, not a tag dump.
+ */
+const CASE_CATEGORY_GROUPS: { group: string; options: { value: CaseScanCategory; label: string }[] }[] = [
+  {
+    group: 'Imaging & Diagnostics',
+    options: [
+      { value: 'oct', label: 'AS-OCT & Scans' },
+      { value: 'octa', label: 'OCT Angiography' },
+      { value: 'fundus-photo', label: 'Fundus Photography' },
+      { value: 'slit-lamp', label: 'Slit-Lamp Bio' },
+      { value: 'topography', label: 'Corneal Topography' },
+      { value: 'visual-fields', label: 'Visual Fields / Perimetry' },
+      { value: 'tonometry', label: 'Tonometry & IOP' },
+      { value: 'pachymetry', label: 'Pachymetry' },
+      { value: 'keratometry', label: 'Keratometry' },
+      { value: 'biometry', label: 'Biometry / IOL' },
+      { value: 'gonioscopy', label: 'Gonioscopy' },
+      { value: 'refraction', label: 'Refraction & RX' },
+      { value: 'external-photo', label: 'External / Adnexal Photo' },
+      { value: 'ultrasound', label: 'B-Scan Ultrasound' },
+    ],
+  },
+  {
+    group: 'Teaching & Discussion',
+    options: [
+      { value: 'grand-rounds', label: 'Grand Rounds' },
+      { value: 'case-discussion', label: 'Open Case Discussion' },
+      { value: 'journal-club', label: 'Journal Club' },
+      { value: 'video-case', label: 'Video Case' },
+    ],
+  },
 ];
+const CASE_CATEGORY_OPTIONS = CASE_CATEGORY_GROUPS.flatMap((g) => g.options);
 
 /* ---------------- draft persistence ---------------- */
 const DRAFT_STORAGE_KEY = 'focuslinks-draft-post-v1';
@@ -804,6 +837,7 @@ export const UIPost: React.FC<UIPostProps> = ({
   const [intraocularPressure, setIntraocularPressure] = useState('');
   const [diagnosisType, setDiagnosisType] = useState<'Definitive' | 'Differential / Peer Review' | 'Case Showcase'>('Definitive');
   const [caseCategory, setCaseCategory] = useState<CaseScanCategory>('oct');
+  const [categoryQuery, setCategoryQuery] = useState('');
   const [caseBody, setCaseBody] = useState('');
 
   // ---------- poll ----------
@@ -1573,12 +1607,18 @@ export const UIPost: React.FC<UIPostProps> = ({
             {/* ================================================================ */}
             <div className="px-3 sm:px-6 pt-3 pb-2 border-b border-neutral-200/70 dark:border-white/10 bg-neutral-50/60 dark:bg-white/[0.02] shrink-0">
               {/* Guided flow: three steps, always visible so the composer never feels like a shape-shifting form */}
-              <div className="flex items-center gap-2 pb-2.5 text-[10px] font-bold uppercase tracking-wider" aria-hidden="true">
-                <span className="text-blue-600 dark:text-blue-400">1 · Format</span>
+              <div className="flex items-center gap-1.5 sm:gap-2 pb-2.5 overflow-x-auto" aria-hidden="true">
+                <span className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                  <span className="h-4 w-4 rounded-full bg-white/25 flex items-center justify-center">1</span> Format
+                </span>
                 <span className="text-neutral-300 dark:text-neutral-700">→</span>
-                <span className={activeType ? 'text-blue-600 dark:text-blue-400' : 'text-neutral-400'}>2 · Details</span>
+                <span className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${activeType ? 'bg-blue-600 text-white shadow-xs' : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-400'}`}>
+                  <span className={`h-4 w-4 rounded-full flex items-center justify-center ${activeType ? 'bg-white/25' : 'bg-neutral-300/60 dark:bg-neutral-700'}`}>2</span> Details
+                </span>
                 <span className="text-neutral-300 dark:text-neutral-700">→</span>
-                <span className={isFormValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-400'}>3 · Review & publish</span>
+                <span className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${isFormValid ? 'bg-emerald-600 text-white shadow-xs' : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-400'}`}>
+                  <span className={`h-4 w-4 rounded-full flex items-center justify-center ${isFormValid ? 'bg-white/25' : 'bg-neutral-300/60 dark:bg-neutral-700'}`}>3</span> Review & publish
+                </span>
               </div>
               <div
                 role="radiogroup"
@@ -1656,7 +1696,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                 </div>
               )}
 
-              <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] xl:grid-cols-[minmax(0,1fr)_400px] lg:gap-6 lg:items-start">
+              <div className="md:grid md:grid-cols-[minmax(0,1fr)_minmax(280px,320px)] lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] xl:grid-cols-[minmax(0,1fr)_400px] md:gap-5 lg:gap-6 md:items-start">
                 {/* ==================== LEFT: EDITOR COLUMN ==================== */}
                 <div className="min-w-0 space-y-4 lg:min-h-[520px]">
                   {/* -------------------------------------------------------------- */}
@@ -1903,26 +1943,53 @@ export const UIPost: React.FC<UIPostProps> = ({
                             Sets the scan badge on your card
                           </span>
                         </div>
-                        <div role="radiogroup" aria-label="Case category" className="flex flex-wrap gap-1.5">
-                          {CASE_CATEGORY_OPTIONS.map((opt) => {
-                            const isSelected = caseCategory === opt.value;
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={isSelected}
-                                onClick={() => setCaseCategory(opt.value)}
-                                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                                  isSelected
-                                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 shadow-xs'
-                                    : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] text-neutral-600 dark:text-neutral-300 hover:border-emerald-400 dark:hover:border-emerald-700'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
+                        <div>
+                          <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />
+                            <input
+                              type="text"
+                              value={categoryQuery}
+                              onChange={(e) => setCategoryQuery(e.target.value)}
+                              placeholder={`Search ${CASE_CATEGORY_OPTIONS.length} clinical categories…`}
+                              aria-label="Search case categories"
+                              className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-white dark:bg-[#18181b] border border-neutral-200 dark:border-neutral-800 outline-none focus:ring-2 focus:ring-emerald-500/60 focus:border-emerald-500 transition-colors placeholder:text-neutral-400"
+                            />
+                          </div>
+                          <div role="radiogroup" aria-label="Case category" className="mt-2 max-h-44 sm:max-h-48 overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-[#131316]/60 p-2.5 space-y-2.5">
+                            {CASE_CATEGORY_GROUPS.map((group) => {
+                              const opts = group.options.filter((o) => o.label.toLowerCase().includes(categoryQuery.trim().toLowerCase()));
+                              if (opts.length === 0) return null;
+                              return (
+                                <div key={group.group}>
+                                  <p className="px-0.5 pb-1 text-[10px] font-black uppercase tracking-wider text-neutral-400">{group.group}</p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {opts.map((opt) => {
+                                      const isSelected = caseCategory === opt.value;
+                                      return (
+                                        <button
+                                          key={opt.value}
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={isSelected}
+                                          onClick={() => setCaseCategory(opt.value)}
+                                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                                            isSelected
+                                              ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                                              : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181b] text-neutral-600 dark:text-neutral-300 hover:border-emerald-400 dark:hover:border-emerald-700'
+                                          }`}
+                                        >
+                                          {isSelected ? '✓ ' : ''}{opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {CASE_CATEGORY_GROUPS.every((g) => g.options.every((o) => !o.label.toLowerCase().includes(categoryQuery.trim().toLowerCase()))) && (
+                              <p className="text-[11px] text-neutral-400 px-1 py-1.5">No category matches “{categoryQuery}” — pick the closest modality.</p>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -2566,7 +2633,7 @@ export const UIPost: React.FC<UIPostProps> = ({
                 {/* ==================== RIGHT: LIVE PREVIEW PANE (desktop) ==================== */}
                 <aside
                   aria-label="Live preview pane"
-                  className="hidden lg:block lg:sticky lg:top-0"
+                  className="hidden md:block md:sticky md:top-0"
                 >
                   <div className="flex items-center gap-2 mb-3">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 shrink-0">
@@ -2592,7 +2659,7 @@ export const UIPost: React.FC<UIPostProps> = ({
               </div>
 
               {/* ---------------- MOBILE PREVIEW TOGGLE ---------------- */}
-              <div className="lg:hidden mt-2">
+              <div className="md:hidden mt-2">
                 <button
                   type="button"
                   onClick={() => setMobilePreviewOpen((v) => !v)}
