@@ -61,7 +61,7 @@ export interface UIPostProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: DoctorProfile;
-  onSubmitPost: (newPost: Partial<ClinicalPost>) => void;
+  onSubmitPost: (newPost: Partial<ClinicalPost>) => Promise<'dispatched' | 'unconfigured' | 'failed'> | void;
   initialMode?: UIPostType;
   /** Optional DB sync chip (App-owned). 'idle' renders nothing. */
   syncState?: UIPostSyncState;
@@ -432,7 +432,7 @@ const SYNC_STATUS_COPY: Record<
     tone: 'text-emerald-600 dark:text-emerald-400',
   },
   queued: {
-    label: 'Saved — will publish when you’re back online',
+    label: 'Saved on this device — network syncing isn’t available yet',
     Icon: Clock,
     tone: 'text-amber-600 dark:text-amber-400',
   },
@@ -1271,6 +1271,8 @@ export const UIPost: React.FC<UIPostProps> = ({
   // dispatch cap and would fail at publish time with no visible reason.
   const isValidImageUrl = (url: string) => /^https:\/\/.+/i.test(url.trim());
   const isOverlongImageUrl = (url: string) => url.length > 2000;
+  /** The ingest gate accepts ≤4 https image links per post — enforced here so a post never fails at sync time. */
+  const HTTPS_LINK_CAP = 4;
 
   const handleAddImageUrl = () => {
     const url = imageUrlInput.trim();
@@ -1282,8 +1284,8 @@ export const UIPost: React.FC<UIPostProps> = ({
       setImageUrlError('That link is too long to publish. Use a shorter, direct image URL.');
       return;
     }
-    if (attachedImages.length >= imageCap) {
-      setImageUrlError(`Image limit reached (${imageCap} for this format).`);
+    if (attachedImages.length >= Math.min(imageCap, HTTPS_LINK_CAP)) {
+      setImageUrlError(`Up to ${Math.min(imageCap, HTTPS_LINK_CAP)} image links sync to the network per post — remove one first.`);
       return;
     }
     setAttachedImages((prev) =>
@@ -1463,7 +1465,7 @@ export const UIPost: React.FC<UIPostProps> = ({
     repliesThreadCount: 0,
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!isFormValid || isSubmitting) {
       setSubmitAttempted(true);
       return;
@@ -1471,13 +1473,14 @@ export const UIPost: React.FC<UIPostProps> = ({
     setIsSubmitting(true);
     const payload = buildPayload();
 
-    // brief simulated publish state (house style: async simulation)
-    window.setTimeout(() => {
-      onSubmitPost(payload);
-      resetDraft();
-      setIsSubmitting(false);
-      onClose();
-    }, 450);
+    // brief publish state, then await the real dispatch result — a failed
+    // publish keeps the draft (and the composer) so nothing is retyped
+    await new Promise((resolve) => window.setTimeout(resolve, 450));
+    const result = await onSubmitPost(payload);
+    setIsSubmitting(false);
+    if (result === 'failed') return;
+    resetDraft();
+    onClose();
   };
 
   // ================================================================
@@ -1750,6 +1753,9 @@ export const UIPost: React.FC<UIPostProps> = ({
                             </span>
                             <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
                               Up to {MAX_MEDIA_IMAGES} photos · JPG / PNG / WebP
+                            </span>
+                            <span className="text-[10.5px] text-amber-600 dark:text-amber-400 font-semibold">
+                              Uploaded photos render on this device only — network publishing takes https image links (up to 4) until image hosting ships.
                             </span>
                           </button>
                           <FieldError id="err-media-images" message={showErrorFor('media-images') ? fieldErrors['media-images'] : undefined} />

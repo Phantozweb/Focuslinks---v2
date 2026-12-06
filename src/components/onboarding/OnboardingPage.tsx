@@ -40,6 +40,7 @@ import {
   dbWriteConfigured,
   dispatchVaultBackup,
 } from '../../lib/db/writeBridge';
+import { exportPendingRegistration } from '../../lib/auth';
 import type { DispatchResult } from '../../lib/db/writeBridge';
 
 export interface OnboardingPageProps {
@@ -991,10 +992,26 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
                 ) : (
                   <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-4 text-xs leading-relaxed text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                     <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                    <p>
-                      <span className="font-black">Saved on this device.</span> You can sign in right away.{' '}
-                      {result.dispatch === 'failed' ? '(The connection didn\u2019t go through.)' : ''}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <p>
+                        <span className="font-black">Saved on this device.</span> You can sign in right away.{' '}
+                        {result.dispatch === 'failed' ? '(The connection didn\u2019t go through.)' : ''}
+                      </p>
+                      {result.record && (
+                        <button
+                          type="button"
+                          onClick={() => exportPendingRegistration(result.record!)}
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-white/70 dark:bg-amber-900/30 px-2.5 py-1.5 font-bold text-amber-800 dark:text-amber-200 hover:bg-white dark:hover:bg-amber-900/50 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download my registration file
+                        </button>
+                      )}
+                      <p className="mt-1.5 text-[11px] leading-relaxed">
+                        Keep that file safe — it carries your recovery card so you can sign in from any device even
+                        before syncing picks this registration up.
+                      </p>
+                    </div>
                   </div>
                 )}
 

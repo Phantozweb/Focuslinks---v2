@@ -173,6 +173,19 @@ export interface PostDispatch {
   images?: string[];
   tags?: string[];
   clinicalData?: Record<string, unknown> | null;
+  /** Exact card category (slit-lamp | oct | topography | poll | pearl | grand-rounds | article | media) so the DB round-trip loses nothing. */
+  cardCategory?: string | null;
+  /** Poll payload — options and multi-choice flag survive the round-trip. */
+  poll?: { options: { id: string; text: string }[]; multipleChoice: boolean } | null;
+  /** Long-form article payload — sections/citations/abstract survive the round-trip. */
+  article?: {
+    subtitle?: string | null;
+    abstract?: string | null;
+    readTimeMinutes?: number | null;
+    sections?: { heading: string; body: string }[] | null;
+    citations?: string[] | null;
+    peerReviewed?: boolean;
+  } | null;
   createdAt?: string;
 }
 

@@ -148,6 +148,8 @@ export interface PostPoll {
   }[];
   totalVotes: number;
   userVotedOptionId?: string;
+  /** Multi-choice polls track every tapped option independently. */
+  userVotedOptionIds?: string[];
   endsIn?: string; // e.g. "2 days left"
   multipleChoice?: boolean;
 }
@@ -194,6 +196,8 @@ export interface ClinicalPost {
   reposts: number;
   isReposted?: boolean;
   bookmarked?: boolean;
+  /** True while the post exists only in this device's outbox (sync unavailable). */
+  pendingSync?: boolean;
   comments: PostComment[];
   repliesThreadCount: number;
 }

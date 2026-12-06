@@ -78,6 +78,24 @@ export function findPendingRegistrationByEmailSha(emailSha: string): PendingRegi
 }
 
 /**
+ * Drop every pending registration for an email once that account is live in
+ * the DB — a stale pending record would otherwise block re-registration on
+ * this device forever ("A pending registration for this email already
+ * exists") and pollute the uniqueness checks.
+ */
+export function removePendingRegistrationByEmailSha(emailSha: string): void {
+  try {
+    const list = listPendingRegistrations();
+    const next = list.filter((r) => r.emailSha !== emailSha);
+    if (next.length !== list.length) {
+      localStorage.setItem(PENDING_KEY, JSON.stringify(next));
+    }
+  } catch {
+    /* best effort */
+  }
+}
+
+/**
  * Download the registration as the exact envelope the DB repo's
  * `tools/merge-registration.js` consumes.
  */

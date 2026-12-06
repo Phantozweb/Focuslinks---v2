@@ -42,8 +42,33 @@ import { Eye, RefreshCw, AlertTriangle } from 'lucide-react';
 import { DoctorProfile, ClinicalPost, ClinicalStory, OdGroup, CircleThread, CircleChatMessage, NotificationItem, QuestionTopic, ClinicalQuestion, QuestionAnswer } from './types';
 
 /* FocusLinks-DBv2 file shapes (author objects are stored as authorId refs). */
+/** posts/items.json row (tools/ingest-post.js shape) — mapped into ClinicalPost on load. */
+interface DbPostRow {
+  id: string;
+  authorId: string | null;
+  kind?: 'pearl' | 'media' | 'case' | 'poll' | 'article';
+  cardCategory?: string | null;
+  pearlHeadline?: string | null;
+  title?: string | null;
+  content: string;
+  images?: string[];
+  tags?: string[];
+  clinicalData?: ClinicalPost['clinicalMetadata'] | null;
+  poll?: { options: { id: string; text: string }[]; multipleChoice?: boolean; votes?: Record<string, number> } | null;
+  article?: {
+    subtitle?: string | null;
+    abstract?: string | null;
+    readTimeMinutes?: number | null;
+    sections?: { heading: string; body: string }[] | null;
+    citations?: string[] | null;
+    peerReviewed?: boolean;
+  } | null;
+  createdAt: string;
+  likes?: number;
+  isLiked?: boolean;
+}
 interface DbPostsFile {
-  posts: Array<Omit<ClinicalPost, 'author'> & { authorId: string | null }>;
+  posts: DbPostRow[];
 }
 interface DbStoriesFile {
   stories: Array<Omit<ClinicalStory, 'author'> & { authorId: string | null }>;
@@ -60,6 +85,106 @@ type DbCircleMessageRow = Omit<CircleChatMessage, 'author'> & { authorId: string
 
 /** localStorage mirror of locally-joined circle ids (kept until CI merges memberships). */
 const LOCAL_CIRCLES_KEY = 'focuslinks-local-circles-v1';
+/** localStorage vault: post ids bookmarked on this device. */
+const LOCAL_BOOKMARKS_KEY = 'focuslinks-bookmarked-posts-v1';
+/** localStorage outbox: posts published while the sync channel is unavailable — restored on the next visit. */
+const LOCAL_PENDING_POSTS_KEY = 'focuslinks-pending-posts-v1';
+
+/** ISO timestamp → the same friendly labels the composer uses ('Just now', '12m ago', …). */
+function relativeTime(iso: string): string {
+  const diff = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(diff)) return '';
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** DB row → ClinicalPost: maps kind/cardCategory, poll votes, article payload and timestamps. */
+function dbRowToPost(row: DbPostRow, author: DoctorProfile, bookmarkedIds: string[]): ClinicalPost {
+  const category = (row.cardCategory as ClinicalPost['cardCategory'])
+    ?? (row.kind === 'media' ? 'media' : row.kind === 'case' ? 'oct' : row.kind === 'poll' ? 'poll' : row.kind === 'article' ? 'article' : 'pearl');
+  let poll: ClinicalPost['poll'];
+  if (row.poll) {
+    const votes = row.poll.votes ?? {};
+    const options = row.poll.options.map((o) => ({ id: o.id, text: o.text, votes: votes[o.id] ?? 0 }));
+    poll = {
+      question: row.title ?? row.pearlHeadline ?? row.content.slice(0, 140),
+      options,
+      totalVotes: options.reduce((acc, o) => acc + o.votes, 0),
+      multipleChoice: row.poll.multipleChoice,
+    };
+  }
+  const article: ClinicalPost['articleMetadata'] = row.article
+    ? {
+        title: row.title ?? row.content.slice(0, 80),
+        subtitle: row.article.subtitle ?? undefined,
+        abstract: row.article.abstract ?? undefined,
+        readTimeMinutes: row.article.readTimeMinutes ?? undefined,
+        sections: row.article.sections ?? undefined,
+        citations: row.article.citations ?? undefined,
+        peerReviewed: row.article.peerReviewed,
+      }
+    : undefined;
+  return {
+    id: row.id,
+    author,
+    createdAt: relativeTime(row.createdAt),
+    content: row.content,
+    tags: row.tags ?? [],
+    images: row.images?.length ? row.images : undefined,
+    clinicalMetadata: row.clinicalData ?? undefined,
+    poll,
+    cardCategory: category,
+    pearlHeadline: row.pearlHeadline ?? undefined,
+    articleMetadata: article,
+    aspectRatio: 'wide',
+    likes: row.likes ?? 0,
+    isLiked: row.isLiked ?? false,
+    reposts: 0,
+    isReposted: false,
+    bookmarked: bookmarkedIds.includes(row.id),
+    comments: [],
+    repliesThreadCount: 0,
+  };
+}
+
+/** Read the locally-bookmarked post ids (vault persistence across reloads). */
+function readBookmarkedIds(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LOCAL_BOOKMARKS_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as string[]).filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Read posts published while the sync channel was unavailable (device outbox). */
+function readPendingPosts(): DbPostRow[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LOCAL_PENDING_POSTS_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as DbPostRow[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** localStorage outbox: consult questions asked on this device — restored until network delivery ships. */
+const LOCAL_PENDING_QUESTIONS_KEY = 'focuslinks-pending-questions-v1';
+
+/** Read the device outbox of asked consults (no network event exists yet for consults). */
+function readPendingQuestions(): ClinicalQuestion[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LOCAL_PENDING_QUESTIONS_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as ClinicalQuestion[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** 12-hex id suffix from CSPRNG bytes — the established client-id pattern (post-<12hex>). */
 function clientIdHex(): string {
@@ -126,6 +251,8 @@ export default function App() {
   const [postSyncState, setPostSyncState] = useState<'idle' | 'syncing' | 'synced' | 'queued' | 'failed'>('idle');
   const postSyncSeqRef = useRef(0);
   const postSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const postSyncStateRef = useRef(postSyncState);
+  postSyncStateRef.current = postSyncState;
 
   useEffect(() => () => {
     if (postSyncTimerRef.current) clearTimeout(postSyncTimerRef.current);
@@ -186,28 +313,34 @@ export default function App() {
         };
 
         setAllDoctors(members);
-        // DB rows carry a lean shape — fill the interactive defaults the UI
-        // mutates/reads (comments array, counters) so any valid DB row renders.
-        setPosts(
-          postsFile.posts.map((p) => {
-            const { authorId, ...rest } = p;
-            return {
-              ...rest,
-              comments: rest.comments ?? [],
-              repliesThreadCount: rest.repliesThreadCount ?? 0,
-              reposts: rest.reposts ?? 0,
-              isReposted: rest.isReposted ?? false,
-              bookmarked: rest.bookmarked ?? false,
-              author: (authorId ? memberById.get(authorId) : undefined) ?? fallbackAuthor,
-            } as ClinicalPost;
-          }),
-        );
+        // DB rows are mapped through dbRowToPost — kind/cardCategory, poll
+        // votes, article payloads and ISO timestamps become feed-ready cards.
+        const bookmarkedIds = readBookmarkedIds();
+        // Posts from the device outbox (published while sync was unavailable)
+        // stand in until their DB twin commits — the DB row wins on conflict.
+        const dbIds = new Set(postsFile.posts.map((p) => p.id));
+        const pendingRows = readPendingPosts().filter((p) => !dbIds.has(p.id));
+        setPosts([
+          ...pendingRows.map((p) => ({
+            ...dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds),
+            pendingSync: true,
+          })),
+          ...postsFile.posts.map((p) =>
+            dbRowToPost(p, (p.authorId ? memberById.get(p.authorId) : undefined) ?? fallbackAuthor, bookmarkedIds),
+          ),
+        ]);
         setStories(storiesFile.stories.map((s) => withAuthor(s)));
         setGroups(circlesFile.circles);
         setNotifications(notificationsFile.notifications);
         setTopics(topicsFile.topics);
-        setQuestions(
-          questionsFile.questions.map((q) => {
+        // Asked consults from this device stand in front of the DB list —
+        // network delivery for consults isn't wired yet, so the outbox is
+        // the only way a question survives a reload.
+        const dbQuestionIds = new Set(questionsFile.questions.map((q) => q.id));
+        const pendingQuestions = readPendingQuestions().filter((q) => !dbQuestionIds.has(q.id));
+        setQuestions([
+          ...pendingQuestions,
+          ...questionsFile.questions.map((q) => {
             const { authorId, answers, ...rest } = q;
             return {
               ...rest,
@@ -218,7 +351,7 @@ export default function App() {
               }),
             };
           }),
-        );
+        ]);
         setDbState('ready');
       } catch (e) {
         console.error('FocusLinks-DBv2 load failed:', e);
@@ -431,7 +564,8 @@ export default function App() {
     );
   };
 
-  // Bookmark a post
+  // Bookmark a post — in-memory plus the device vault mirror so the vault
+  // survives reloads (the bookmark is a device-side reading list).
   const handleBookmarkPost = (postId: string) => {
     setPosts((prev) =>
       prev.map((p) => {
@@ -441,13 +575,44 @@ export default function App() {
         return p;
       })
     );
+    try {
+      const current = new Set(readBookmarkedIds());
+      const isBookmarkedNow = current.has(postId);
+      if (isBookmarkedNow) current.delete(postId);
+      else current.add(postId);
+      window.localStorage.setItem(LOCAL_BOOKMARKS_KEY, JSON.stringify([...current]));
+    } catch {
+      /* storage unavailable — the session state still stands */
+    }
   };
 
-  // Vote in Diagnostic Poll
+  // Vote in Diagnostic Poll — single-choice polls move the vote; multi-choice
+  // polls toggle the tapped option independently.
   const handleVotePoll = (postId: string, optionId: string) => {
     setPosts((prev) =>
       prev.map((p) => {
         if (p.id === postId && p.poll) {
+          if (p.poll.multipleChoice) {
+            const votedIds = new Set(p.poll.userVotedOptionIds ?? []);
+            const wasVoted = votedIds.has(optionId);
+            if (wasVoted) votedIds.delete(optionId);
+            else votedIds.add(optionId);
+            const updatedOptions = p.poll.options.map((opt) => {
+              if (opt.id === optionId) {
+                return { ...opt, votes: Math.max(0, opt.votes + (wasVoted ? -1 : 1)) };
+              }
+              return opt;
+            });
+            return {
+              ...p,
+              poll: {
+                ...p.poll,
+                options: updatedOptions,
+                totalVotes: updatedOptions.reduce((acc, o) => acc + o.votes, 0),
+                userVotedOptionIds: [...votedIds],
+              },
+            };
+          }
           if (p.poll.userVotedOptionId === optionId) return p;
 
           const updatedOptions = p.poll.options.map((opt) => {
@@ -504,8 +669,9 @@ export default function App() {
     );
   };
 
-  // Publish New Post / Case / Poll / Article / Pearl
-  const handleCreatePost = (postData: Partial<ClinicalPost>) => {
+  // Publish New Post / Case / Poll / Article / Pearl. Returns the dispatch
+  // result so the composer can decide its own fate (failed keeps the draft).
+  const handleCreatePost = (postData: Partial<ClinicalPost>): Promise<DispatchResult> => {
     // Client-side id (post-<12 hex>, accepted by the ingest gate) keeps the
     // optimistic row and the DB row identical so deletes target the right id.
     const newPostId = `post-${clientIdHex()}`;
@@ -533,47 +699,88 @@ export default function App() {
     };
 
     setPosts((prev) => [newPost, ...prev]);
-    // Write-bridge dispatch — fire-and-forget; the ingest workflow commits.
-    // The ingest tool only accepts https image URLs and ≤8 tags of ≤30 chars,
-    // so local-only data: URLs and oversized tags are stripped from the payload.
+    // Write-bridge dispatch — the ingest workflow commits. The ingest tool only
+    // accepts ≤4 https image URLs and ≤8 tags of ≤30 chars, so local-only
+    // data: URLs and oversized tags are stripped from the payload.
     // The composer chip tracks the dispatch outcome; a later submission
     // supersedes this one's result (latest wins).
     setPostSyncState('syncing');
     const syncSeq = ++postSyncSeqRef.current;
-    void dispatchPostCreate({
+    const dispatchPayload: PostDispatch = {
       id: newPostId,
       authorId: currentUser.id,
       kind: dispatchKindForCard(newPost.cardCategory),
       pearlHeadline: newPost.pearlHeadline ?? null,
-      title: newPost.articleMetadata?.title ?? null,
+      title: newPost.articleMetadata?.title ?? newPost.poll?.question ?? null,
       content: newPost.content,
-      images: (newPost.images ?? []).filter((u) => /^https:\/\//i.test(u)),
+      images: (newPost.images ?? []).filter((u) => /^https:\/\//i.test(u)).slice(0, 4),
       tags: (newPost.tags ?? []).filter((t) => t.length <= 30).slice(0, 8),
       clinicalData: newPost.clinicalMetadata ?? null,
+      cardCategory: newPost.cardCategory ?? null,
+      poll: newPost.poll
+        ? {
+            options: newPost.poll.options.map((o) => ({ id: o.id, text: o.text })),
+            multipleChoice: Boolean(newPost.poll.multipleChoice),
+          }
+        : null,
+      article: newPost.articleMetadata
+        ? {
+            subtitle: newPost.articleMetadata.subtitle ?? null,
+            abstract: newPost.articleMetadata.abstract ?? null,
+            readTimeMinutes: newPost.articleMetadata.readTimeMinutes ?? null,
+            sections: newPost.articleMetadata.sections ?? null,
+            citations: newPost.articleMetadata.citations ?? null,
+            peerReviewed: Boolean(newPost.articleMetadata.peerReviewed),
+          }
+        : null,
       createdAt: new Date().toISOString(),
-    }).then((result) => {
-      if (syncSeq !== postSyncSeqRef.current) return; // a newer submission won
+    };
+    setCurrentTab('feed');
+    return dispatchPostCreate(dispatchPayload).then((result) => {
+      if (syncSeq !== postSyncSeqRef.current) return result; // a newer submission won
       if (result === 'dispatched') {
         setPostSyncState('synced');
       } else if (result === 'unconfigured') {
-        // Offline / bridge not configured — the optimistic post stands until
-        // the ingest workflow picks it up.
+        // Sync channel not available — keep the post in the device outbox so
+        // it survives reloads and is only dropped once its DB twin commits.
         setPostSyncState('queued');
+        try {
+          const outbox = readPendingPosts().filter((p) => p.id !== newPostId);
+          const { author: _author, createdAt: _display, ...payload } = newPost;
+          void _author;
+          void _display;
+          outbox.unshift({
+            ...payload,
+            authorId: currentUser.id,
+            createdAt: dispatchPayload.createdAt as string,
+            poll: newPost.poll
+              ? {
+                  options: newPost.poll.options.map((o) => ({ id: o.id, text: o.text })),
+                  multipleChoice: Boolean(newPost.poll.multipleChoice),
+                  votes: Object.fromEntries(newPost.poll.options.map((o) => [o.id, 0])),
+                }
+              : null,
+          });
+          window.localStorage.setItem(LOCAL_PENDING_POSTS_KEY, JSON.stringify(outbox.slice(0, 50)));
+        } catch {
+          /* storage unavailable — the session post still stands */
+        }
         if (!writeBridgeWarnedRef.current) {
           writeBridgeWarnedRef.current = true;
-          console.warn('DB write bridge not configured — post queued locally');
+          console.warn('DB write bridge not configured — post kept in the device outbox');
         }
       } else {
         setPostSyncState('failed');
-        console.warn('Post sync failed — draft kept locally');
+        console.warn('Post sync failed — the composer keeps the draft for retry');
       }
       if (postSyncTimerRef.current) clearTimeout(postSyncTimerRef.current);
       postSyncTimerRef.current = setTimeout(() => {
         postSyncTimerRef.current = null;
-        if (syncSeq === postSyncSeqRef.current) setPostSyncState('idle');
+        // 'failed' is sticky — the composer holds the draft until the next try
+        if (syncSeq === postSyncSeqRef.current && postSyncStateRef.current !== 'failed') setPostSyncState('idle');
       }, 4000);
+      return result;
     });
-    setCurrentTab('feed');
   };
 
   // Delete a post — optimistic local removal + write-bridge dispatch.
@@ -637,6 +844,18 @@ export default function App() {
       ],
     };
     setGroups((prev) => [newGroup, ...prev]);
+    // The proposer is the circle's founding member — mirror the join so the
+    // "My Joined Circles" filter and the card state reflect it immediately.
+    setLocalJoinedCircleIds((prev) => {
+      if (prev.includes(localId)) return prev;
+      const next = [...prev, localId];
+      try {
+        window.localStorage.setItem(LOCAL_CIRCLES_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable — the session state still stands */
+      }
+      return next;
+    });
     void dispatchCircleCreate(currentUser.id, {
       name: draft.name,
       description: draft.description,
@@ -694,6 +913,11 @@ export default function App() {
   // Mark notifications read
   const handleMarkAllNotificationsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+  };
+
+  // Mark one notification read (row tap) — session-level truth.
+  const handleMarkNotificationRead = (notificationId: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, unread: false } : n)));
   };
 
   // Search filtering
@@ -857,6 +1081,16 @@ export default function App() {
     setTopics((prev) =>
       prev.map((t) => (t.id === newQuestionData.topicId ? { ...t, questionsCount: t.questionsCount + 1 } : t))
     );
+
+    // Consult delivery to the network isn't wired yet — the device outbox is
+    // the question's only ride home after a reload.
+    try {
+      const outbox = readPendingQuestions().filter((q) => q.id !== newQuestion.id);
+      outbox.unshift(newQuestion);
+      window.localStorage.setItem(LOCAL_PENDING_QUESTIONS_KEY, JSON.stringify(outbox.slice(0, 50)));
+    } catch {
+      /* storage unavailable — the session question still stands */
+    }
   };
 
   const handleAddAnswer = (questionId: string, answerText: string, pearls?: string[]) => {
@@ -1319,6 +1553,7 @@ export default function App() {
         onClose={() => setIsNotificationsOpen(false)}
         notifications={notifications}
         onMarkAllAsRead={handleMarkAllNotificationsRead}
+        onMarkRead={handleMarkNotificationRead}
         onViewDoctorProfile={handleViewDoctorProfile}
       />
 

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { DoctorProfile } from '../types';
 import { trackSearchAppearance } from '../lib/analytics/service';
+import { readConnectionsStore, writeConnectionsStore } from '../lib/connections';
 import {
   DIRECTORY_FILTERS,
   ROLE_MAP,
@@ -69,25 +70,9 @@ interface DoctorsDirectoryViewProps {
  * Per-user persisted connection store: { [userId]: connectedMemberId[] }.
  * Connections start empty for every member; toggling Connect reads and
  * writes this store, so connections survive reloads per acting user.
+ * Implementation lives in lib/connections.ts — shared with the feed's
+ * "Following Professionals" stream.
  */
-const CONNECTIONS_STORE_KEY = 'focuslinks-connections-v1';
-
-const readConnectionsStore = (): Record<string, string[]> => {
-  try {
-    const raw = localStorage.getItem(CONNECTIONS_STORE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
-  } catch {
-    return {};
-  }
-};
-
-const writeConnectionsStore = (store: Record<string, string[]>): void => {
-  try {
-    localStorage.setItem(CONNECTIONS_STORE_KEY, JSON.stringify(store));
-  } catch {
-    /* storage unavailable / private mode — best effort */
-  }
-};
 
 const loadConnectionsFor = (userId: string): Set<string> => {
   const store = readConnectionsStore();
@@ -918,7 +903,7 @@ export const DoctorsDirectoryView: React.FC<DoctorsDirectoryViewProps> = ({
                     Clinical inquiry sent
                   </h4>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {consultModalDoctor.name} has received your direct triage request.
+                    Your triage summary for {consultModalDoctor.name} was copied to your clipboard. Direct delivery opens with the founding cohort — until then, post the case in their specialty hub for a peer response.
                   </p>
                 </div>
               ) : (

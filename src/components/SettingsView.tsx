@@ -33,7 +33,7 @@ import {
 import { DoctorProfile } from '../types';
 import { ROLE_MAP } from '../data/ecosystem';
 import type { EcosystemRoleId } from '../data/ecosystem';
-import { getCollection, getUsersIndex, type UserRecord, getManifest } from '../lib/db/client';
+import { getCollection, getUsersIndex, type UserRecord, getManifest, invalidateCollections } from '../lib/db/client';
 import {
   passwordIssue,
   hashPassword,
@@ -139,6 +139,9 @@ interface SettingsViewProps {
   onUpdateProfile?: (updated: DoctorProfile) => void;
 }
 
+/** Device-side privacy & alert preferences (not part of the synced profile record). */
+const SETTINGS_PREFS_KEY = 'focuslinks-settings-prefs-v1';
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
   darkMode,
@@ -151,6 +154,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [openForReferrals, setOpenForReferrals] = useState(currentUser.openTo?.referrals ?? true);
   const [openForConsults, setOpenForConsults] = useState(currentUser.openTo?.consulting ?? true);
   const [openForLocum, setOpenForLocum] = useState(currentUser.openTo?.locumTenens ?? false);
+  const [practiceName, setPracticeName] = useState(currentUser.clinicName ?? '');
+  const [practiceLocation, setPracticeLocation] = useState(currentUser.location ?? '');
   const [autoDeidentify, setAutoDeidentify] = useState(true);
   const [embedWatermark, setEmbedWatermark] = useState(true);
   const [anonymizeMetadata, setAnonymizeMetadata] = useState(true);
@@ -160,6 +165,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [notifyEndorsements, setNotifyEndorsements] = useState(true);
   const [notifyCeReminders, setNotifyCeReminders] = useState(true);
   const [isSavedToast, setIsSavedToast] = useState(false);
+
+  // Privacy & alert toggles are device preferences (not part of the synced
+  // profile record yet) — persist them so they survive reloads and tab swaps.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SETTINGS_PREFS_KEY);
+      if (!raw) return;
+      const prefs = JSON.parse(raw) as Partial<Record<string, boolean>>;
+      if (typeof prefs.autoDeidentify === 'boolean') setAutoDeidentify(prefs.autoDeidentify);
+      if (typeof prefs.embedWatermark === 'boolean') setEmbedWatermark(prefs.embedWatermark);
+      if (typeof prefs.anonymizeMetadata === 'boolean') setAnonymizeMetadata(prefs.anonymizeMetadata);
+      if (typeof prefs.losslessDicom === 'boolean') setLosslessDicom(prefs.losslessDicom);
+      if (typeof prefs.notifyCases === 'boolean') setNotifyCases(prefs.notifyCases);
+      if (typeof prefs.notifyConsults === 'boolean') setNotifyConsults(prefs.notifyConsults);
+      if (typeof prefs.notifyEndorsements === 'boolean') setNotifyEndorsements(prefs.notifyEndorsements);
+      if (typeof prefs.notifyCeReminders === 'boolean') setNotifyCeReminders(prefs.notifyCeReminders);
+    } catch {
+      /* defaults stand */
+    }
+  }, []);
+
+  // Practice fields follow the profile record until the member edits them.
+  useEffect(() => {
+    setPracticeName(currentUser.clinicName ?? '');
+    setPracticeLocation(currentUser.location ?? '');
+  }, [currentUser.clinicName, currentUser.location]);
 
   // ---- Password & recovery (security tab) ----
   // The DB user file is the credential source of truth: fetch it by id (the
@@ -234,6 +265,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     // editor (App's handleSaveProfile consumes a complete DoctorProfile).
     const updatedProfile: DoctorProfile = {
       ...currentUser,
+      clinicName: practiceName,
+      location: practiceLocation,
       openTo: {
         clinicalTrials: currentUser.openTo?.clinicalTrials ?? false,
         referrals: openForReferrals,
@@ -242,6 +275,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       },
     };
     onUpdateProfile?.(updatedProfile);
+    // Device-side privacy & alert preferences ride along in localStorage.
+    try {
+      window.localStorage.setItem(
+        SETTINGS_PREFS_KEY,
+        JSON.stringify({ autoDeidentify, embedWatermark, anonymizeMetadata, losslessDicom, notifyCases, notifyConsults, notifyEndorsements, notifyCeReminders }),
+      );
+    } catch {
+      /* storage unavailable — session state still stands */
+    }
     setIsSavedToast(true);
     setTimeout(() => setIsSavedToast(false), 3000);
   };
@@ -374,13 +416,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (result === 'dispatched') {
         setSecNoticeQueued(false);
         setSecNotice('Password updated — sign in with your new password next time. Your recovery code is unchanged (its stored proof was re-keyed).');
+        invalidateCollections();
         setSecCurrentPassword('');
         setSecRecoveryCode('');
         setSecNewPassword('');
         setSecConfirmPassword('');
       } else if (result === 'unconfigured') {
         setSecNoticeQueued(true);
-        setSecNotice('Password change saved — it applies automatically once syncing is available.');
+        setSecNotice('Your password is unchanged — the sync channel isn\u2019t available in this session, so the change couldn\u2019t be committed.');
       } else {
         setSecError('The password change couldn\u2019t be submitted. Check your connection and try again.');
       }
@@ -484,7 +527,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         proof: oldProof,
         credential: { algo: 'bcrypt', cost: BCRYPT_COST, hash: secRecord.credential.hash },
         recovery: newRecovery,
-      }).then((result) => setVcResetStatus(result));
+      }).then((result) => {
+        if (result === 'dispatched') invalidateCollections();
+        setVcResetStatus(result);
+      });
 
       // Fire-and-forget #2 — push the full vault payload (identity + unchanged
       // credential + NEW recovery + both QR PNGs). Each attempt mirrors into
@@ -625,11 +671,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>Data & CE Export</span>
             </div>
             <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-              Download your verified cases, grand rounds transcripts, and COPE certificates in compliant ZIP package.
+              Download a portable JSON archive of your verified profile, your saved vault list, and your device preferences — generated right here in your browser.
             </p>
             <button
               onClick={() => {
-                alert('Preparing your export — your download will start shortly.');
+                // Real export: the member's profile, saved vault, and post
+                // archive as a portable JSON file — generated in-browser.
+                const vaultIds: string[] = (() => {
+                  try {
+                    const raw = window.localStorage.getItem('focuslinks-bookmarked-posts-v1');
+                    const parsed: unknown = raw ? JSON.parse(raw) : [];
+                    return Array.isArray(parsed) ? (parsed as string[]).filter((x) => typeof x === 'string') : [];
+                  } catch {
+                    return [];
+                  }
+                })();
+                const archive = {
+                  exportedAt: new Date().toISOString(),
+                  profile: currentUser,
+                  vaultPostIds: vaultIds,
+                  devicePreferences: (() => {
+                    try {
+                      return JSON.parse(window.localStorage.getItem(SETTINGS_PREFS_KEY) ?? '{}');
+                    } catch {
+                      return {};
+                    }
+                  })(),
+                };
+                const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download = `focuslinks-clinical-archive-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(anchor);
+                anchor.click();
+                anchor.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 2000);
               }}
               className="w-full py-2 px-3 rounded-xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white font-bold text-[11px] border border-neutral-200 dark:border-neutral-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
@@ -661,7 +738,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                   <input
                     type="text"
-                    defaultValue={currentUser.clinicName}
+                    value={practiceName}
+                    onChange={(e) => setPracticeName(e.target.value)}
                     className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
@@ -671,7 +749,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                   <input
                     type="text"
-                    defaultValue={currentUser.location}
+                    value={practiceLocation}
+                    onChange={(e) => setPracticeLocation(e.target.value)}
                     className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#16161e] px-3.5 py-2 text-xs font-semibold text-neutral-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
@@ -1193,16 +1272,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 flex items-center gap-3.5">
+                <div className="h-10 w-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-emerald-950 dark:text-emerald-300">
-                    License Verified
+                  <p className="text-xs font-bold text-blue-950 dark:text-blue-300">
+                    Membership Verified
                   </p>
-                  <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
-                    Membership ID: <span className="font-mono font-bold">{currentUser.membershipId || '—'}</span> • Status Active
+                  <p className="text-[11px] text-blue-800 dark:text-blue-400">
+                    Membership ID: <span className="font-mono font-bold">{currentUser.membershipId || '—'}</span> • credential review passed
                   </p>
                 </div>
               </div>
@@ -1239,8 +1318,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <input
                     type="text"
                     disabled
-                    value={currentUser.licenseNumber || 'OD-59821-CA'}
-                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed"
+                    value={currentUser.licenseNumber || ''}
+                    placeholder="Not on file — verification pending"
+                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed placeholder:text-neutral-400 placeholder:font-semibold placeholder:font-sans"
                   />
                 </div>
                 <div>
@@ -1250,8 +1330,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <input
                     type="text"
                     disabled
-                    value={currentUser.licenseState || 'California (CA)'}
-                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed"
+                    value={currentUser.licenseState || ''}
+                    placeholder="Not on file — verification pending"
+                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed placeholder:text-neutral-400 placeholder:font-semibold placeholder:font-sans"
                   />
                 </div>
                 <div>
@@ -1261,8 +1342,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <input
                     type="text"
                     disabled
-                    value={currentUser.npiNumber || '1982736450'}
-                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed"
+                    value={currentUser.npiNumber || ''}
+                    placeholder="Not on file — verification pending"
+                    className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#16161e] px-3.5 py-2 text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 cursor-not-allowed placeholder:text-neutral-400 placeholder:font-semibold placeholder:font-sans"
                   />
                 </div>
               </div>
@@ -1270,10 +1352,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-[#16161e] border border-neutral-200/70 dark:border-neutral-800 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-neutral-900 dark:text-white">OE TRACKER / COPE Sync</p>
-                  <p className="text-[11px] text-neutral-500">Automatically sync CE credits to Association of Regulatory Boards of Optometry (ARBO)</p>
+                  <p className="text-[11px] text-neutral-500">Automatic CE-credit sync to the Association of Regulatory Boards of Optometry (ARBO)</p>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-bold font-mono">
-                  Connected
+                <span className="px-2.5 py-1 rounded-lg bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 text-[10px] font-bold font-mono">
+                  Not connected yet
                 </span>
               </div>
             </div>

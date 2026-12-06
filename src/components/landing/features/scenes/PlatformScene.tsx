@@ -443,6 +443,7 @@ export const PlatformScene: React.FC<{ t: number }> = ({ t: tG }) => {
               )}
 
               <TapCursor
+                t={t}
                 moves={[
                   { start: 3400, end: 5600, x: 86, y: 26, clickAt: 3600 },
                   { start: 8600, end: 10600, x: 88, y: 88, clickAt: 8800 },

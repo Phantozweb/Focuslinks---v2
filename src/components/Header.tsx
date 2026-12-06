@@ -123,15 +123,16 @@ export const Header: React.FC<HeaderProps> = ({
             </p>
           </div>
 
-          {/* Omnisearch Bar */}
+          {/* Omnisearch Bar — scoped to the feed, where it filters posts */}
           <div className="relative hidden md:block w-48 lg:w-64 xl:w-80 2xl:w-96">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search the eye care community..."
-              className="w-full rounded-xl border border-neutral-200/90 dark:border-neutral-800 bg-neutral-100/70 dark:bg-[#15151c] pl-9 pr-4 py-1.5 text-xs text-neutral-800 dark:text-neutral-200 placeholder-neutral-400 focus:border-blue-500 focus:bg-white dark:focus:bg-[#1a1a24] focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all"
+              disabled={currentTab !== 'feed'}
+              placeholder={currentTab === 'feed' ? 'Search the eye care community...' : 'Search lives in the Clinical Feed tab'}
+              className="w-full rounded-xl border border-neutral-200/90 dark:border-neutral-800 bg-neutral-100/70 dark:bg-[#15151c] pl-9 pr-4 py-1.5 text-xs text-neutral-800 dark:text-neutral-200 placeholder-neutral-400 focus:border-blue-500 focus:bg-white dark:focus:bg-[#1a1a24] focus:outline-none focus:ring-1 focus:ring-blue-500 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
         </div>
@@ -232,8 +233,9 @@ export const Header: React.FC<HeaderProps> = ({
               autoFocus
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search the eye care community..."
-              className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#202024] pl-9 pr-4 py-2 text-xs text-neutral-800 dark:text-neutral-200 placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              disabled={currentTab !== 'feed'}
+              placeholder={currentTab === 'feed' ? 'Search the eye care community...' : 'Search lives in the Clinical Feed tab'}
+              className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#202024] pl-9 pr-4 py-2 text-xs text-neutral-800 dark:text-neutral-200 placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
         </div>

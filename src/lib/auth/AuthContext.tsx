@@ -38,6 +38,7 @@ import {
   addPendingRegistration,
   exportPendingRegistration,
   findPendingRegistrationByEmailSha,
+  removePendingRegistrationByEmailSha,
   listPendingRegistrations,
   type PendingRegistrationRecord,
 } from './pending';
@@ -213,6 +214,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     resetFailures(sha);
+    // the account is now live in the DB — a leftover pending registration for
+    // this email would only block re-registration on this device
+    removePendingRegistrationByEmailSha(sha);
 
     const sessionUser = saveSession({
       id: record.id,

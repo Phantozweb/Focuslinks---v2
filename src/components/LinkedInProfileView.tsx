@@ -796,7 +796,7 @@ export const LinkedInProfileView: React.FC<LinkedInProfileViewProps> = ({
               </div>
               {isCurrentUser && (
                 <button
-                  onClick={() => alert('Recommendation request link generated for your peers!')}
+                  onClick={() => { void navigator.clipboard?.writeText(window.location.href); alert('Peer recommendation requests aren\u2019t wired to delivery yet. This profile\u2019s link was copied to your clipboard — send it to a colleague and their endorsement lands here.'); }}
                   className="text-xs font-semibold text-blue-600 hover:underline"
                 >
                   Request Recommendation

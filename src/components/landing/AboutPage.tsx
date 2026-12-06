@@ -60,15 +60,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBackToHome, onEnterApp, 
       badgeColor: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
       title: 'Extreme 64D Apex Keratoconus Fitting',
       modality: 'AS-OCT Imaging',
-      doctor: {
-        name: 'Dr. Elena Vance, OD, FCOVD',
-        avatar: 'https://images.unsplash.com/photo-1594824813573-246434de83fb?auto=format&fit=crop&q=80&w=150',
-        credentials: 'SUNY Optometry'
-      },
+      specialty: 'Cornea & Specialty Contact Lenses',
       findings: 'Patient presenting with severe corneal thinning and Vogt\'s striae. Optimal sagittal clearance targeted to 250μm to prevent apical scarring.',
-      concordanceScore: 98,
-      likes: 24,
-      comments: 6
+      concordanceScore: 98
     },
     {
       id: 'case-2',
@@ -77,15 +71,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBackToHome, onEnterApp, 
       badgeColor: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
       title: 'Dendritic Corneal Lesion (HSV Keratitis)',
       modality: 'Slit Lamp Fluorescein',
-      doctor: {
-        name: 'Dr. Richard Chen, MD',
-        avatar: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&q=80&w=150',
-        credentials: 'Bascom Palmer Eye Institute — Ophthalmology'
-      },
+      specialty: 'Anterior Segment & Ocular Surface',
       findings: 'Distinct terminal bulbing observed on staining. Prescribed Ganciclovir 0.15% ophthalmic gel 5x daily. Monitored for trophic thinning.',
-      concordanceScore: 100,
-      likes: 38,
-      comments: 12
+      concordanceScore: 100
     }
   ];
 
@@ -762,7 +750,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBackToHome, onEnterApp, 
           <div className="lg:col-span-6 p-6 sm:p-8 rounded-3xl bg-neutral-100 dark:bg-[#111116] border border-neutral-200/50 dark:border-neutral-800 space-y-6">
             <h3 className="text-sm font-black text-neutral-900 dark:text-white flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-blue-500" />
-              <span>Real High-Fidelity Cases in Loop</span>
+              <span>Sample Cases — the Format You&apos;ll See in the Feed</span>
             </h3>
 
             {/* Displaying ExploreView clone styles */}
@@ -785,16 +773,17 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onBackToHome, onEnterApp, 
 
                   <div className="pt-2 border-t border-neutral-100 dark:border-neutral-900/60 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <img src={item.doctor.avatar} className="h-6 w-6 rounded-lg object-cover" />
+                      <span className="h-6 w-6 rounded-lg bg-blue-600 text-white text-[9px] font-black flex items-center justify-center">
+                        FL
+                      </span>
                       <div className="text-left">
-                        <p className="text-[8px] font-black text-neutral-900 dark:text-white">{item.doctor.name}</p>
-                        <p className="text-[7px] text-neutral-500 dark:text-neutral-400">{item.doctor.credentials}</p>
+                        <p className="text-[8px] font-black text-neutral-900 dark:text-white">Verified Member · Founding</p>
+                        <p className="text-[7px] text-neutral-500 dark:text-neutral-400">{item.specialty}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2.5 text-[9px] text-neutral-500 font-bold">
-                      <span className="flex items-center gap-0.5"><ThumbsUp className="h-2.5 w-2.5" /> {item.likes}</span>
-                      <span className="flex items-center gap-0.5"><MessageCircle className="h-2.5 w-2.5" /> {item.comments}</span>
-                    </div>
+                    <span className="text-[9px] text-neutral-400 font-bold uppercase tracking-wider">
+                      Format sample
+                    </span>
                   </div>
                 </div>
               ))}

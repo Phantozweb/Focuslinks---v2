@@ -31,16 +31,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
   // Interactive clinical preview state
   const [activeTab, setActiveTab] = useState<'case' | 'poll' | 'circle'>('case');
   const [selectedScan, setSelectedScan] = useState<'oct' | 'slitlamp' | 'topography'>('oct');
-  const [votedOption, setVotedOption] = useState<number | null>(0);
+  const [votedOption, setVotedOption] = useState<number | null>(null);
   const [hasLiked, setHasLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showReplies, setShowReplies] = useState(false);
 
   const pollOptions = [
-    { text: 'Increase central sagittal vault by +40µm', votes: 24, percent: 56 },
-    { text: 'Toric peripheral landing alignment at 180°', votes: 14, percent: 32 },
-    { text: 'Maintain clearance & re-evaluate in 3 weeks', votes: 5, percent: 12 },
+    { text: 'Increase central sagittal vault by +40µm' },
+    { text: 'Toric peripheral landing alignment at 180°' },
+    { text: 'Maintain clearance & re-evaluate in 3 weeks' },
   ];
 
   const handleVote = (idx: number) => {
@@ -540,10 +540,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                                 : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/40 text-neutral-800 dark:text-neutral-200'
                             }`}
                           >
-                            <div
-                              className="absolute top-0 left-0 bottom-0 bg-blue-500/15 dark:bg-blue-500/25 transition-all duration-500"
-                              style={{ width: `${opt.percent}%` }}
-                            />
                             <div className="relative z-10 flex items-center justify-between text-xs">
                               <span className="flex items-center gap-2">
                                 <span className={`h-4 w-4 rounded-full border flex items-center justify-center text-[9px] ${
@@ -553,16 +549,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                                 </span>
                                 <span>{opt.text}</span>
                               </span>
-                              <span className="font-bold text-neutral-600 dark:text-neutral-300 ml-2">
-                                {opt.percent}%
-                              </span>
+                              {votedOption === i && (
+                                <span className="font-bold text-blue-600 dark:text-blue-400 ml-2">
+                                  your vote
+                                </span>
+                              )}
                             </div>
                           </div>
                         ))}
                       </div>
 
                       <p className="text-[11px] text-neutral-400 text-center pt-1">
-                        Click any option above to participate in peer clinical consensus
+                        {votedOption === null
+                          ? 'Founding poll — no tallies yet. Cast the first vote to set the consensus.'
+                          : 'Vote recorded on this device — live tallies begin once the founding cohort grows.'}
                       </p>
                     </motion.div>
                   )}

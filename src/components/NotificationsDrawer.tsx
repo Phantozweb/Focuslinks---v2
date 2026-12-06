@@ -8,6 +8,8 @@ interface NotificationsDrawerProps {
   onClose: () => void;
   notifications: NotificationItem[];
   onMarkAllAsRead: () => void;
+  /** Marks a single row read when tapped (session-level; read state syncs with the notifications ingest). */
+  onMarkRead?: (notificationId: string) => void;
   onViewDoctorProfile: (doctorId: string) => void;
 }
 
@@ -16,6 +18,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   onClose,
   notifications,
   onMarkAllAsRead,
+  onMarkRead,
   onViewDoctorProfile,
 }) => {
   const [filter, setFilter] = useState<'all' | 'endorsement' | 'comment' | 'connection'>('all');
@@ -27,7 +30,9 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
 
   // Navigate to the notification's subject via targetId (see types.ts).
   // Absent/unknown ids are a safe no-op — never a crash or console noise.
+  // Opening a row also marks it read, so the unread badge tells the truth.
   const handleRowClick = (item: NotificationItem) => {
+    onMarkRead?.(item.id);
     const id = item.targetId;
     if (!id) return;
     onViewDoctorProfile(id);
@@ -130,6 +135,17 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
 
             {/* Notifications List */}
             <div className="flex-1 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800">
+              {filtered.length === 0 && (
+                <div className="p-10 text-center">
+                  <div className="h-10 w-10 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-400 flex items-center justify-center mx-auto">
+                    <Bell className="h-4 w-4" />
+                  </div>
+                  <h3 className="mt-3 text-sm font-black text-neutral-900 dark:text-white">No notifications yet</h3>
+                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed max-w-[240px] mx-auto">
+                    Consult answers, endorsements and connection activity will land here as the founding cohort grows.
+                  </p>
+                </div>
+              )}
               {filtered.map((item) => (
                 <button
                   key={item.id}

@@ -303,11 +303,11 @@ export interface CursorMove {
   clickAt?: number;
 }
 
-export const TapCursor: React.FC<{ moves: CursorMove[] }> = ({ moves }) => (
+export const TapCursor: React.FC<{ moves: CursorMove[]; t: number }> = ({ moves, t }) => (
   <>
     {moves.map((m, i) => {
-      const appear = easeOutCubic(phase(m.start, m.start, m.start + 260));
-      const gone = 1 - phase(m.end - 220, m.end, m.end + 1);
+      const appear = easeOutCubic(phase(t, m.start, m.start + 260));
+      const gone = 1 - phase(t, m.end - 220, m.end);
       const clickP = easeOutCubic(
         phase(m.start + (m.clickAt ?? 260), m.start + (m.clickAt ?? 260), m.start + (m.clickAt ?? 260) + 340),
       );

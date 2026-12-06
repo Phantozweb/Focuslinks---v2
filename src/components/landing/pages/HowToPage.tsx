@@ -134,7 +134,7 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-13',
         q: 'Can I edit or delete a post after publishing?',
-        a: 'Yes. Open your post, use the options menu to edit or delete it. Edits keep existing discussion threads and likes; deletion removes the post and its media from the feed immediately (short-lived cached copies may linger technically before being purged). Polls cannot change options once votes start arriving — close and repost if the choices were wrong.'
+        a: 'You can delete any of your posts: open it and choose Delete in the options menu — the post and its media leave the feed immediately. Post editing is on the roadmap and isn\u2019t available yet; if a published post needs changes, delete and repost it. Polls cannot change options once votes start arriving — delete and repost if the choices were wrong.'
       },
       {
         id: 'ht-14',
@@ -151,7 +151,7 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-15',
         q: 'How do I ask a clinical question in a Specialty Consult Hub?',
-        a: 'Open Consults and pick the most relevant of the 19 specialty hubs — Retina & Macula, Glaucoma & Neuro, Scleral Lenses, Myopia Control and more. Tap "Ask a Question", then structure the case: age and sex, presenting vision and IOP, key findings, what imaging you have, and what specifically you are deciding. Precise stems get faster, better answers from hub specialists.'
+        a: 'Open Consults and pick the most relevant of the 22 specialty hubs — Retina & Macula, Glaucoma & Neuro, Scleral Lenses, Myopia Control and more. Tap "Ask a Question", then structure the case: age and sex, presenting vision and IOP, key findings, what imaging you have, and what specifically you are deciding. Precise stems get faster, better answers from hub specialists.'
       },
       {
         id: 'ht-16',
@@ -188,12 +188,12 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-21',
         q: 'Where do I find every upcoming event in one place?',
-        a: 'The Circles hub hosts the central event board — the single calendar for Grand Rounds, symposia and workshops across all Circles, with dates, durations, CE references and RSVP counts. Open the calendar view to see the month at a glance, and RSVP directly from the board. No more digging through WhatsApp threads to find the event link.'
+        a: 'The Circles hub hosts the central event board — the single calendar for Grand Rounds, symposia and workshops across all Circles, with dates, durations and CE references. Open the calendar view to see the month at a glance and export any session straight to Google or Apple Calendar. No more digging through WhatsApp threads to find the event link.'
       },
       {
         id: 'ht-22',
         q: 'How do RSVPs and event reminders work?',
-        a: 'Tap "Join" on an event card to flip your status to "Going" (or "Interested"); your RSVP appears in the attendee stack so colleagues can see who is attending. When the event approaches, FocusLinks sends a reminder notification with the joining link — so the next session you RSVP\u2019d to surfaces on time, every time.'
+        a: 'Today the board gives you the full calendar with one-tap calendar export, so nothing slips. In-app RSVPs with attendee stacks and reminder notifications land with the founding cohort — founding members get them first.'
       }
     ]
   },
@@ -210,12 +210,12 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-24',
         q: 'How do I connect with a colleague?',
-        a: 'On any directory profile or peer card, tap "Connect" — the request shows as "Requested" until your peer accepts. Once accepted, you have an encrypted direct channel for case coordination. Connections are mutual by design: they power your For You feed, spotlight views and the peer endorsements that build reputation on both sides.'
+        a: 'On any directory profile or peer card, tap "Connect" — they\u2019re saved to your network list and their work starts surfacing in your For You feed. Direct 1:1 case-coordination channels roll out with the founding cohort; for now, structured consults in the hubs are the fastest way to put a case in front of a specific specialist.'
       },
       {
         id: 'ht-25',
         q: 'Can I send a structured clinical note with my connection request?',
-        a: 'Yes — when requesting a connection (or messaging an existing connection), attach a structured, HIPAA-safe diagnostic note: the de-identified case summary, the imaging you can share, and the specific question you need cleared. Specialists receiving a precise note can offer immediate feedback instead of a back-and-forth thread.'
+        a: 'Not yet — connection notes aren\u2019t part of the current release. The structured path today is a hub consult: post the de-identified case summary, the imaging you can share, and the specific question you need cleared. Specialists receiving a precise stem can offer immediate feedback instead of a back-and-forth thread.'
       },
       {
         id: 'ht-26',
@@ -237,7 +237,7 @@ const CATEGORIES: HowToCategory[] = [
       {
         id: 'ht-28',
         q: 'How do I report a post, answer or member?',
-        a: 'Use the report action on any post, answer, profile or message, or email support@focuslinks.org with links and screenshots. Reports about patient privacy are handled first, as highest priority. Reporting is confidential — the reported member is never told who flagged them, and good-faith reports never count against you.'
+        a: 'Email support@focuslinks.org with links and screenshots — in-app report buttons are on the roadmap with the moderation tooling. Reports about patient privacy are handled first, as highest priority. Reporting is confidential — the reported member is never told who flagged them, and good-faith reports never count against you.'
       },
       {
         id: 'ht-29',

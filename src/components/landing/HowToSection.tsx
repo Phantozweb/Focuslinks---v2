@@ -12,7 +12,7 @@ const QUICK_ANSWERS = [
   },
   {
     q: 'What can I actually do on FocusLinks?',
-    a: 'Share de-identified cases in five formats, ask questions in 19 specialty consult hubs, join clinical Circles and their grand rounds, explore diagnostic imagery, and connect with verified colleagues in the directory.',
+    a: 'Share de-identified cases in five formats, ask questions in 22 specialty consult hubs, join clinical Circles and their grand rounds, explore diagnostic imagery, and connect with verified colleagues in the directory.',
   },
   {
     q: 'Is it free to use?',

@@ -267,6 +267,7 @@ export const WhoJoinsScene: React.FC<{ t: number }> = ({ t: tG }) => {
 
       {/* ---- simulated cursor: one click per beat ---- */}
       <TapCursor
+        t={tG}
         moves={ROLL.map((_, i) => ({
           start: SEQ_START + i * BEAT + 180,
           end: SEQ_START + i * BEAT + 700,

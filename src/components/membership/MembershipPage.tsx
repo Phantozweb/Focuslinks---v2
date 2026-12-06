@@ -576,7 +576,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
-                      <span>Direct peer messaging for seamless cross-practice patient handshakes.</span>
+                      <span>Circle-channel messaging inside your Clinical Circles for cross-practice handshakes — 1:1 direct messages roll out with the founding cohort.</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -746,7 +746,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
               </div>
               <h3 className="text-sm font-bold text-neutral-900 dark:text-white">Regional Practice Circles</h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                Join regional study groups to coordinate on local referral channels, regional managed care updates, and clinical roundtables.
+                Founding seats are open now — launch your region's study groups for local referral channels, regional managed care updates, and clinical roundtables.
               </p>
             </div>
           </div>
@@ -950,7 +950,7 @@ export const MembershipPage: React.FC<MembershipPageProps> = ({
                 if (showConnectedIdCard) {
                   onEnterApp('feed');
                 } else {
-                  window.scrollTo({ top: 900, behavior: 'smooth' });
+                  onGetFreeId();
                 }
               }}
               className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all hover:scale-105 cursor-pointer flex items-center gap-2"

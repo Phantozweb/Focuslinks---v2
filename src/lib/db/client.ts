@@ -94,11 +94,14 @@ function writeCache<T>(key: string, version: string, data: T): void {
 
 /**
  * Fetch a collection file (path relative to the DB root, e.g.
- * 'directory/members.json'). Results are cached in memory per session and in
- * localStorage per manifest version — warm loads hit zero network.
+ * 'directory/members.json'). Results are cached in memory keyed by manifest
+ * version and in localStorage per manifest version — warm loads hit zero
+ * network, and a version bump (new ingest commit) naturally re-resolves.
  */
 export async function getCollection<T = unknown>(relPath: string): Promise<T> {
-  const memo = memoryCache.get(relPath);
+  const { manifest: current } = await getManifest();
+  const memoKey = `${current.version}::${relPath}`;
+  const memo = memoryCache.get(memoKey);
   if (memo) return memo as Promise<T>;
 
   const p = (async () => {
@@ -125,9 +128,25 @@ export async function getCollection<T = unknown>(relPath: string): Promise<T> {
     if (cached) return cached.data;
     throw lastError instanceof Error ? lastError : new Error('Could not load this section right now.');
   })();
-  memoryCache.set(relPath, p);
-  p.catch(() => memoryCache.delete(relPath)); // allow retry after failure
+  memoryCache.set(memoKey, p);
+  p.catch(() => memoryCache.delete(memoKey)); // allow retry after failure
   return p as Promise<T>;
+}
+
+/**
+ * Drop in-memory copies of collections so the next read re-resolves against
+ * the current manifest. Called after a dispatch is accepted (password reset,
+ * profile update) so this session never verifies against its own stale
+ * records. With no argument, clears every memoized collection.
+ */
+export function invalidateCollections(relPaths?: string[]): void {
+  if (!relPaths) {
+    memoryCache.clear();
+    return;
+  }
+  for (const key of [...memoryCache.keys()]) {
+    if (relPaths.some((p) => key.endsWith(`::${p}`))) memoryCache.delete(key);
+  }
 }
 
 /* ------------------------------ users ------------------------------- */

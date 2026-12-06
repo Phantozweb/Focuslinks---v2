@@ -62,6 +62,9 @@ const normalizeUrl = (v?: string): string | undefined => {
   // Non-web schemes (data:, blob:, mailto:) must not get a fake https://
   // prefix — that would corrupt the value into "https://data:…".
   if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return undefined;
+  // DB-hosted media refs ('media/…') and root-relative paths ('/…') are
+  // app-resolved by resolveMedia — never prefix them with a scheme.
+  if (/^media\//i.test(t) || t.startsWith('/')) return t;
   return `https://${t}`;
 };
 

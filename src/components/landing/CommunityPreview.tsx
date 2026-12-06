@@ -44,7 +44,7 @@ export const CommunityPreview: React.FC = () => {
             The FocusLinks Platform
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-neutral-900 dark:text-white tracking-tight mt-3">
-            Trusted by Eye Care Professionals Across the Globe
+            Built for Eye Care Professionals Everywhere
           </h2>
           <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 mt-3">
             One platform for clinical collaboration — education, evidence and

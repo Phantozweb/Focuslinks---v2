@@ -36,7 +36,7 @@ import {
   BCRYPT_COST,
 } from '../../lib/auth';
 import type { AuthSessionUser, RecoveryRecord } from '../../lib/auth';
-import { getManifest, getUserBySha, clearDbCache, type UserRecord } from '../../lib/db/client';
+import { getManifest, getUserBySha, clearDbCache, invalidateCollections, type UserRecord } from '../../lib/db/client';
 import {
   dispatchPasswordReset,
   dispatchVaultVerifyRequest,
@@ -500,6 +500,11 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
       if (result === 'dispatched') {
         setResetNotice('Password updated — sign in with your new password.');
         setResetNewCode(rotatedCode);
+        // the committed record changed under us — never verify against this
+        // session's memoized copy of the user file or index
+        invalidateCollections();
+        // prefill the sign-in email before the reset fields are cleared
+        setEmail(resetEmail.trim());
         setResetStep(null);
         setResetEmail('');
         setResetUserId('');
@@ -508,14 +513,12 @@ export const PopupLoginModal: React.FC<PopupLoginModalProps> = ({
         setNewPassword('');
         setConfirmNewPassword('');
         setShowNewPassword(false);
-        setResetNewCode(null);
         clearCardScanStatus();
         clearManualVerifyState();
-        setEmail(resetEmail.trim());
         setPassword('');
       } else if (result === 'unconfigured') {
         setResetNotice(
-          'Password update saved — it applies shortly. Try signing in with your new password in a couple of minutes.',
+          'Your password is unchanged — the sync channel isn\u2019t available in this session, so the reset couldn\u2019t be committed. Your old password still works; try again from a session where syncing is available.',
         );
       } else {
         setResetError('The password reset couldn\u2019t be submitted. Check your connection and try again.');

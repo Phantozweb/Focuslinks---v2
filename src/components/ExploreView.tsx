@@ -27,6 +27,7 @@ import {
   List,
   Check,
   Clock,
+  Camera,
   X
 } from 'lucide-react';
 import { ClinicalPost, DoctorProfile } from '../types';
@@ -47,6 +48,8 @@ export interface ExplorePost {
   modality: string;
   specialty: string;
   specialtyColor: string;
+  /** Vault state mirrored from the app-level bookmark (single source of truth). */
+  bookmarked?: boolean;
   doctor: {
     id?: string;
     name: string;
@@ -84,7 +87,6 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [postLikesMap, setPostLikesMap] = useState<{ [id: string]: boolean }>({});
 
   // Clinical Vault Saved IDs
-  const [savedVaultIds, setSavedVaultIds] = useState<{ [id: string]: boolean }>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Clinical search criteria — the real consult-hub taxonomy (no invented trends)
@@ -152,6 +154,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             role: p.author.currentRole,
             avatar: p.author.avatar,
           },
+          bookmarked: p.bookmarked,
           image: p.images?.[0],
           aspectRatio: p.aspectRatio === 'panoramic' ? 'wide' : p.aspectRatio,
           likes: p.likes,
@@ -217,9 +220,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   const toggleSaveVault = (id: string, label: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const isSaved = !!savedVaultIds[id];
-    setSavedVaultIds((prev) => ({ ...prev, [id]: !isSaved }));
-    // Persist through the app-level bookmark handler (posts prop source of truth).
+    // Single source of truth — the app-level bookmark on the posts prop.
+    // The local mirror was removed: keeping two truths desynced the vault
+    // between Feed and Explore (one view said "Saved" while un-saving).
+    const isSaved = unifiedExplorePosts.some((p) => p.id === id && p.bookmarked);
     onBookmarkPost?.(id);
     setToastMessage(!isSaved ? `"${label.slice(0, 32)}..." Saved to Vault` : 'Removed from Vault');
     setTimeout(() => setToastMessage(null), 2500);
@@ -410,10 +414,34 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {/* ============================================================== */}
       {/* 2. RESPONSIVE EXPLORE GRID (2 COLUMNS IN MOBILE AS REQUESTED!)  */}
       {/* ============================================================== */}
+      {filteredExplorePosts.length === 0 && (
+        <section className="rounded-3xl border border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-50/60 dark:bg-[#131316]/60 p-10 text-center">
+          <Camera className="h-8 w-8 text-neutral-400 mx-auto" aria-hidden="true" />
+          <h3 className="mt-3 text-sm font-black text-neutral-900 dark:text-white">
+            {unifiedExplorePosts.length === 0 ? 'The scan repository is opening' : 'No cases match these filters'}
+          </h3>
+          <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400 max-w-md mx-auto leading-relaxed">
+            {unifiedExplorePosts.length === 0
+              ? 'Nothing has been published yet — founding members are uploading the first cases, pearls and scans. Check back shortly or be the first to post from the feed.'
+              : 'Your search and category filters narrowed the repository to zero. Clear them to see everything the network has shared so far.'}
+          </p>
+          {unifiedExplorePosts.length > 0 && (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('trending');
+              }}
+              className="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              Clear filters
+            </button>
+          )}
+        </section>
+      )}
       {viewDensity === 'grid' ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2 sm:gap-3.5 md:gap-4">
           {filteredExplorePosts.map((post) => {
-            const isSaved = !!savedVaultIds[post.id];
+            const isSaved = unifiedExplorePosts.some((p) => p.id === post.id && p.bookmarked);
             const isLiked = !!postLikesMap[post.id];
 
             return (
@@ -540,7 +568,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         /* Stream / Detailed Feed View */
         <div className="space-y-4 max-w-3xl mx-auto">
           {filteredExplorePosts.map((post) => {
-            const isSaved = !!savedVaultIds[post.id];
+            const isSaved = unifiedExplorePosts.some((p) => p.id === post.id && p.bookmarked);
             const isLiked = !!postLikesMap[post.id];
 
             return (
@@ -660,8 +688,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={(e) => toggleSaveVault(selectedPostModal.id, selectedPostModal.title, e)}
                     className="px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 text-xs font-bold text-neutral-700 dark:text-neutral-300 flex items-center gap-1 cursor-pointer"
                   >
-                    <Bookmark className={`h-3.5 w-3.5 ${savedVaultIds[selectedPostModal.id] ? 'fill-current text-amber-500' : ''}`} />
-                    <span>{savedVaultIds[selectedPostModal.id] ? 'Saved' : 'Save to Vault'}</span>
+                    <Bookmark className={`h-3.5 w-3.5 ${unifiedExplorePosts.some((p) => p.id === selectedPostModal.id && p.bookmarked) ? 'fill-current text-amber-500' : ''}`} />
+                    <span>{unifiedExplorePosts.some((p) => p.id === selectedPostModal.id && p.bookmarked) ? 'Saved' : 'Save to Vault'}</span>
                   </button>
                   <button
                     onClick={() => setSelectedPostModal(null)}

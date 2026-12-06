@@ -56,12 +56,12 @@ export const AnnouncementsSection: React.FC = () => {
     {
       id: 3,
       category: "event",
-      badge: "Webinar",
-      title: "Myopia Control Strategies & High Axial Elongation Case Studies",
-      description: "Join Dr. Richard Chen, FAAO on Oct 12th for an interactive discussion on managing challenging progressive axial cases.",
-      date: "Oct 12, 2026",
-      readTime: "1 hour live",
-      author: "Clinical Education Committee"
+      badge: "Founding",
+      title: "Founding Membership Is Open — Claim Your Verified Member ID",
+      description: "The first cohort of verified eye care professionals is forming now. Register with your credentials, download your recovery card, and help set the tone for the network's clinical culture.",
+      date: "Dec 2026",
+      readTime: "2 min read",
+      author: "Founding Team"
     },
     {
       id: 4,

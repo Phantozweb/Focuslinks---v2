@@ -34,6 +34,7 @@ import { ClinicalPost, DoctorProfile, ClinicalStory } from '../types';
 import { DoctorAvatar } from './common/DoctorAvatar';
 import { PostMediaGrid } from './feed/PostMediaGrid';
 import { ROLE_MAP, type EcosystemRoleId } from '../data/ecosystem';
+import { readConnectionsStore } from '../lib/connections';
 
 /* ------------------------------------------------------------------ */
 /*  AUTHOR ROLE CHIP — tiny inline ecosystem badge next to credentials */
@@ -91,7 +92,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [zoomedImage, setZoomedImage] = useState<{ url: string; title: string; alt?: string; instrument?: string } | null>(null);
   const [modalityFilter, setModalityFilter] = useState<string>('all');
   const [savedNotification, setSavedNotification] = useState<string | null>(null);
-  const [selectedCaseDetail, setSelectedCaseDetail] = useState<ClinicalPost | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  // The modal always renders the live post — a snapshot would desync bookmarks
+  // and comments the moment the underlying state moves.
+  const selectedCaseDetail = selectedCaseId ? (posts.find((p) => p.id === selectedCaseId) ?? null) : null;
+  const selectedCaseModal = selectedCaseId !== null;
 
   // Modality category filter pills
   const modalityTabs = useMemo(
@@ -114,7 +119,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
       posts.filter((post) => {
         // Stream Filter
         if (feedStream === 'vault' && !post.bookmarked) return false;
-        if (feedStream === 'following' && post.author.id === currentUser.id) return false;
+        if (feedStream === 'following') {
+          // The stream means what it says: only followed peers (the directory's
+          // persisted Connect store) plus your own posts.
+          const followed = readConnectionsStore()[currentUser.id] ?? [];
+          if (!followed.includes(post.author.id) && post.author.id !== currentUser.id) return false;
+        }
 
         // Modality Tab Filter
         if (modalityFilter === 'media' && post.cardCategory !== 'media') return false;
@@ -151,16 +161,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
   // Escape closes the image lightbox first, then the case-detail modal
   useEffect(() => {
-    if (!zoomedImage && !selectedCaseDetail) return;
+    if (!zoomedImage || selectedCaseId === null) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       if (zoomedImage) setZoomedImage(null);
-      else setSelectedCaseDetail(null);
+      else setSelectedCaseId(null);
     };
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [zoomedImage, selectedCaseDetail]);
+  }, [zoomedImage, selectedCaseId]);
 
   const clearAllFilters = () => {
     setModalityFilter('all');
@@ -689,6 +699,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
                           <span>{post.author.credentials}</span>
                           <AuthorRoleChip profession={post.author.profession} />
+                          {post.pendingSync && (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
+                              <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                              On this device
+                            </span>
+                          )}
                         </span>
                       </div>
                     </div>
@@ -717,7 +733,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   {/* ---------------- ARTICLE: editorial title block ---------------- */}
                   {isArticle && post.articleMetadata ? (
                     <div
-                      onClick={() => setSelectedCaseDetail(post)}
+                      onClick={() => setSelectedCaseId(post.id)}
                       className="cursor-pointer space-y-2 p-3.5 rounded-xl bg-gradient-to-br from-indigo-50/80 via-white/40 to-neutral-50/60 dark:from-indigo-950/30 dark:via-[#18181b] dark:to-[#18181b] border border-indigo-100 dark:border-indigo-900/40 hover:bg-indigo-50/90 dark:hover:bg-indigo-950/40 transition-all"
                     >
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wide">
@@ -798,7 +814,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   {/* Content Excerpt (supplementary body text) */}
                   {!isArticle && (
                     <p
-                      onClick={() => setSelectedCaseDetail(post)}
+                      onClick={() => setSelectedCaseId(post.id)}
                       className={`text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors ${
                         isPearl ? 'line-clamp-4' : 'line-clamp-3'
                       }`}
@@ -846,7 +862,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                             post.poll!.totalVotes > 0
                               ? Math.round((opt.votes / post.poll!.totalVotes) * 100)
                               : 0;
-                          const isVoted = post.poll?.userVotedOptionId === opt.id;
+                          const isVoted = post.poll?.multipleChoice
+                            ? (post.poll.userVotedOptionIds ?? []).includes(opt.id)
+                            : post.poll?.userVotedOptionId === opt.id;
 
                           return (
                             <button
@@ -912,7 +930,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     </button>
 
                     <button
-                      onClick={() => setSelectedCaseDetail(post)}
+                      onClick={() => setSelectedCaseId(post.id)}
                       aria-label={`Open discussion (${post.comments.length} comments)`}
                       className="flex items-center gap-1 text-xs hover:text-blue-500 transition-colors rounded px-1 py-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
@@ -958,7 +976,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
       <AnimatePresence>
         {selectedCaseDetail && (
           <div
-            onClick={() => setSelectedCaseDetail(null)}
+            onClick={() => setSelectedCaseId(null)}
             className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm overflow-y-auto"
           >
             <motion.div
@@ -1003,7 +1021,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     <span>{selectedCaseDetail.bookmarked ? 'In Vault' : 'Save to Vault'}</span>
                   </button>
                   <button
-                    onClick={() => setSelectedCaseDetail(null)}
+                    onClick={() => setSelectedCaseId(null)}
                     aria-label="Close case details"
                     className="p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
@@ -1199,30 +1217,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
                   <form
                     onSubmit={(e) => {
+                      // single source of truth — the app-level comment handler
+                      // prepends; the modal re-renders from the live post
                       handleCommentSubmit(selectedCaseDetail.id, e);
-                      const text = commentInputs[selectedCaseDetail.id]?.trim();
-                      if (text) {
-                        setSelectedCaseDetail((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                comments: [
-                                  ...prev.comments,
-                                  {
-                                    id: `c-${Date.now()}`,
-                                    authorId: currentUser.id,
-                                    authorName: currentUser.name,
-                                    authorCredentials: currentUser.credentials,
-                                    authorAvatar: currentUser.avatar,
-                                    createdAt: 'Just now',
-                                    content: text,
-                                    likes: 0,
-                                  },
-                                ],
-                              }
-                            : null
-                        );
-                      }
                     }}
                     className="flex gap-2 pt-2"
                   >
