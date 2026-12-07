@@ -107,9 +107,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onEnterApp }) => {
                 <span
                   key={role.id}
                   title={role.tagline}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap cursor-default transition-transform duration-200 hover:scale-105 ${role.badgeClasses}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-neutral-200/70 dark:border-neutral-800 bg-white/70 dark:bg-neutral-900/40 text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 shadow-3xs whitespace-nowrap cursor-default transition-all duration-200 hover:scale-105 hover:text-blue-600 dark:hover:text-blue-300"
                 >
-                  <role.icon className="h-3 w-3" aria-hidden="true" />
+                  <role.icon className="h-3 w-3 text-blue-500/80" aria-hidden="true" />
                   <span>{role.label}</span>
                 </span>
               ))}
