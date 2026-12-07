@@ -191,15 +191,8 @@ export const HeroLaunchBanner: React.FC<HeroLaunchBannerProps> = ({ onEnterApp }
           </span>
         </div>
 
-        {/* Badge + headline slam */}
+        {/* Headline slam (the ecosystem badge lives in the left column — no repeats) */}
         <div className="absolute bottom-[9%] left-0 right-0 px-[6%] text-center space-y-3">
-          <div
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/90 dark:bg-[#16161f]/90 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm"
-            style={{ opacity: easeOutCubic(phase(t, 250, 900)), transform: `translateY(${(1 - easeOutCubic(phase(t, 250, 900))) * 10}px)` }}
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-            <span className="text-[10px] sm:text-xs font-bold text-neutral-700 dark:text-neutral-200">One Network for the Entire Eye Care Ecosystem</span>
-          </div>
           <h2 className="font-black tracking-tight text-neutral-900 dark:text-white leading-[1.04] text-[clamp(1.65rem,5.2vw,2.9rem)]">
             {['Where', 'Eye Care', 'Connects.'].map((word, i) => (
               <span
